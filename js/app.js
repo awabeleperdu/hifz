@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $app = document.getElementById('app');
-  var A = { arr: null, view: '', mapMode: 'juz', mapSel: null, brush: 2, testMode: false, surahCache: {}, authMode: 'login' };
+  var A = { arr: null, view: '', mapMode: 'juz', mapSel: null, brush: 2, testMode: false, surahCache: {}, authMode: 'login', readSession: {}, io: null, lastTimer: null };
 
   // ---------- utilitaires ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -31,6 +31,7 @@
     play: '<path d="M7 4v16l13-8z" fill="currentColor"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
     flame: '<path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/>',
     flag: '<path d="M5 21V4h11l-2 4 2 4H5"/>', check: '<path d="m5 12 5 5L20 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    book: '<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 20a2 2 0 0 0 2 2h13v-4"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
   };
   function ic(n, size, color) {
@@ -166,7 +167,7 @@
   }
   function streak() {
     var L = D().log, d = today(), n = 0;
-    var act = function (x) { return L[x] && ((L[x].l || 0) + (L[x].r || 0)) > 0; };
+    var act = function (x) { return L[x] && ((L[x].l || 0) + (L[x].r || 0) + (L[x].rd || 0)) > 0; };
     if (!act(d)) d = addDays(d, -1);
     while (act(d) && n < 3650) { n++; d = addDays(d, -1); }
     return n;
@@ -174,13 +175,14 @@
 
   // ---------- rendu général ----------
   function nav(on) {
-    var items = [['home', '#/home', 'Accueil'], ['map', '#/map', 'Carte'], ['goal', '#/goal', 'Programme'], ['review', '#/review', 'Révision'], ['user', '#/profile', 'Profil']];
+    var items = [['home', '#/home', 'Accueil'], ['read', '#/read', 'Lire'], ['map', '#/map', 'Carte'], ['goal', '#/goal', 'Programme'], ['review', '#/review', 'Révision'], ['user', '#/profile', 'Profil']];
     return '<nav class="tabs"><div class="in">' + items.map(function (it) {
       return '<a href="' + it[1] + '" class="' + (on === it[0] ? 'on' : '') + '">' + ic(it[0]) + it[2] + '</a>';
     }).join('') + '</div></nav>';
   }
   function mount(html, on) {
     stopAudio();
+    if (A.io) { A.io.disconnect(); A.io = null; }
     $app.innerHTML = html + (on ? nav(on) : '');
     window.scrollTo(0, 0);
   }
@@ -277,6 +279,10 @@
       '<div class="muted small">Révision · ' + (rv.list.length ? rv.list.length + ' page' + (rv.list.length > 1 ? 's' : '') + ' · ~' + rv.list.length * 4 + ' min' : (rvDone ? rvDone + ' faite' + (rvDone > 1 ? 's' : '') + ' ✓' : 'rien à réviser')) + '</div>' +
       '<div style="font-weight:600;margin-top:2px">' + (rv.list.length ? esc(rv.list.slice(0, 2).map(function (p) { return pageLabel(+p); }).join(' · ')) : (st.mem ? 'Tout est à jour' : 'Marque ce que tu connais déjà')) + '</div></div>' + ic('next', 18, '#A3B1A9') + '</a>';
 
+    var rl = d.reading && d.reading.last;
+    h += '<a class="card link alt" href="#/read' + (rl ? '/' + rl.s + '/' + rl.a : '') + '"><div class="icon-box" style="background:rgba(127,179,240,.14)">' + ic('book', 22, '#7FB3F0') + '</div><div style="flex:1">' +
+      '<div class="muted small">Lecture' + (d.log[today()] && d.log[today()].rd ? ' · ' + d.log[today()].rd + ' versets lus aujourd\'hui' : '') + '</div>' +
+      '<div style="font-weight:600;margin-top:2px">' + (rl ? 'Reprendre : ' + esc(Q.surahName(rl.s)) + ' · v. ' + rl.a : 'Lire le Coran') + '</div></div>' + ic('next', 18, '#A3B1A9') + '</a>';
     if (d.goal) {
       var gi = goalInfo(d.goal), gp = gi.total ? gi.done / gi.total * 100 : 0;
       h += '<a class="card col" href="#/goal" style="text-decoration:none;color:inherit;gap:10px"><div class="row between"><div style="font-size:14px;font-weight:600">Objectif · ' + esc(goalTitle(d.goal)) + '</div>' +
@@ -356,12 +362,15 @@
   }
 
   // ---------- lecteur audio ----------
-  var P = { queue: [], idx: 0, rep: 0, s: 0, playing: false, el: document.getElementById('player') };
+  // Un « plan » = liste d'éléments { a: n° de verset, info: texte d'état }, joués à la suite (pause possible entre deux).
+  var P = { plan: [], idx: 0, s: 0, playing: false, pause: 0, onVerseEnd: null, timer: null, el: document.getElementById('player') };
   P.el.addEventListener('ended', safe('Audio', function () {
-    P.rep++;
-    if (P.rep < (S().repeat || 1)) { P.el.currentTime = 0; P.el.play(); return; }
-    P.rep = 0; P.idx++;
-    if (P.idx < P.queue.length) playCurrent(); else stopAudio();
+    var cur = P.plan[P.idx];
+    if (P.onVerseEnd && cur) P.onVerseEnd(P.s, cur.a);
+    P.idx++;
+    if (P.idx >= P.plan.length) { stopAudio(); playStatus('Terminé ✓'); return; }
+    clearTimeout(P.timer);
+    P.timer = setTimeout(playCurrent, P.pause * 1000);
   }));
   P.el.addEventListener('error', function () {
     if (!P.playing) return;
@@ -369,17 +378,24 @@
     stopAudio();
   });
   function playCurrent() {
-    var a = P.queue[P.idx];
-    P.playing = true;
-    P.el.src = Q.audioUrl(S().reciter, P.s, a);
+    if (!P.playing) return;
+    var it = P.plan[P.idx];
+    P.el.src = Q.audioUrl(S().reciter, P.s, it.a);
     P.el.play().catch(function (e) { if (e.name !== 'AbortError') showError('Lecture audio', e); });
-    highlight(a);
+    highlight(it.a); playStatus(it.info || '');
   }
-  function playVerses(s, list) { P.s = s; P.queue = list; P.idx = 0; P.rep = 0; playCurrent(); updatePlayBtn(); }
+  function playPlan(s, plan, opts) {
+    stopAudio();
+    if (!plan.length) return;
+    P.s = s; P.plan = plan; P.idx = 0; P.pause = (opts && opts.pause) || 0;
+    P.onVerseEnd = (opts && opts.onVerseEnd) || null; P.playing = true;
+    playCurrent(); updatePlayBtn();
+  }
   function stopAudio() {
-    P.playing = false; try { P.el.pause(); } catch (e) {}
-    P.queue = []; highlight(null); updatePlayBtn();
+    P.playing = false; clearTimeout(P.timer); try { P.el.pause(); } catch (e) {}
+    P.plan = []; P.onVerseEnd = null; highlight(null); updatePlayBtn(); playStatus('');
   }
+  function playStatus(t) { var el = document.getElementById('repStatus'); if (el) el.textContent = t; }
   function highlight(a) {
     document.querySelectorAll('.verse.playing').forEach(function (v) { v.classList.remove('playing'); });
     if (a == null) return;
@@ -387,29 +403,75 @@
     if (v) { v.classList.add('playing'); v.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   }
   function updatePlayBtn() {
-    var b = document.getElementById('playAll'); if (!b) return;
-    b.innerHTML = (P.playing ? ic('stop', 16) + ' Stop' : ic('play', 16) + ' Écouter');
+    var b = document.getElementById('playAll');
+    if (b) b.innerHTML = (P.playing ? ic('stop', 16) + ' Stop' : ic('play', 16) + ' ' + (b.dataset.label || 'Écouter'));
+    var r = document.getElementById('pGo');
+    if (r) r.innerHTML = (P.playing ? ic('stop', 16) + ' Arrêter' : ic('review', 16) + ' Lancer la répétition');
   }
+  function simplePlan(from, to) { var out = []; for (var a = from; a <= to; a++) out.push({ a: a, info: 'Verset ' + a }); return out; }
+  function repeatPlan(from, to, each, all) {
+    var out = [];
+    for (var r = 1; r <= all; r++) for (var a = from; a <= to; a++) for (var k = 1; k <= each; k++)
+      out.push({ a: a, info: (all > 1 ? 'Tour ' + r + '/' + all + ' · ' : '') + 'verset ' + a + (each > 1 ? ' · ' + k + '/' + each : '') });
+    return out;
+  }
+  function changeReciter(id) { S().reciter = id; Store.save(); if (P.playing) playCurrent(); }
+  function reciterName(id) { var r = Q.RECITERS.filter(function (x) { return x.id === id; })[0]; return r ? r.name : id; }
 
-  // ---------- sourate (lecture + marquage) ----------
+  // ---------- panneau Affichage (partagé lecture + apprentissage) ----------
+  function displayPanel() {
+    var s = S();
+    return '<details class="card" id="disp"><summary class="row between" style="cursor:pointer"><h2>Affichage</h2><span class="muted small" id="dRecName">' + esc(reciterName(s.reciter)) + ' ▾</span></summary>' +
+      '<div class="col" style="margin-top:12px">' +
+      '<label class="field">Récitateur<select id="dRec">' + Q.RECITERS.map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="row wrap" style="gap:4px 14px"><label class="check"><input type="checkbox" id="dTr"' + (s.translit ? ' checked' : '') + '>Phonétique</label>' +
+      '<label class="check"><input type="checkbox" id="dFr"' + (s.trans ? ' checked' : '') + '>Traduction</label></div>' +
+      '<label class="field">Style de phonétique<select id="dTrS"><option value="fr"' + (s.trStyle !== 'en' ? ' selected' : '') + '>Français (Qâlou soubhâna…)</option><option value="en"' + (s.trStyle === 'en' ? ' selected' : '') + '>Anglais (Qaaloo subhaana…)</option></select></label>' +
+      '<label class="field"><span>Taille du texte arabe : <span id="dArV">' + s.arSize + '</span> px</span><input type="range" id="dAr" min="20" max="44" value="' + s.arSize + '"></label></div></details>';
+  }
+  function bindDisplay(rerender) {
+    bind('#dRec', 'change', function (el) { changeReciter(el.value); document.getElementById('dRecName').textContent = reciterName(el.value) + ' ▾'; toast('Récitateur : ' + reciterName(el.value)); });
+    bind('#dTr', 'change', function (el) { S().translit = el.checked; Store.save(); $app.querySelectorAll('.verse .tr').forEach(function (x) { x.hidden = !el.checked; }); });
+    bind('#dFr', 'change', function (el) { S().trans = el.checked; Store.save(); $app.querySelectorAll('.verse .fr').forEach(function (x) { x.hidden = !el.checked; }); });
+    bind('#dTrS', 'change', function (el) { S().trStyle = el.value; Store.save(); rerender(); });
+    bind('#dAr', 'input', function (el) {
+      S().arSize = +el.value; document.getElementById('dArV').textContent = el.value;
+      $app.querySelectorAll('.verse .ar').forEach(function (x) { x.style.fontSize = el.value + 'px'; }); Store.save();
+    });
+  }
+  function textBlock(v, masked) {
+    return '<div class="ar' + (masked ? ' masked' : '') + '" style="font-size:' + S().arSize + 'px">' + esc(v.ar) + '</div>' +
+      '<div class="tr"' + (S().translit ? '' : ' hidden') + '>' + esc(S().trStyle === 'en' ? v.tr : Q.frTranslit(v.tr)) + '</div>' +
+      '<div class="fr"' + (S().trans ? '' : ' hidden') + '>' + esc(v.fr) + '</div>';
+  }
+  function basmala(s) { return s !== 1 && s !== 9 ? '<div class="ar" style="text-align:center;font-size:' + (S().arSize - 2) + 'px;color:#D9B26F">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>' : ''; }
+  var CREDITS = '<div class="muted xs" style="text-align:center">Traduction : Muhammad Hamidullah (celle de Mawaqit) · Texte : alquran.cloud · Audio : everyayah.com</div>';
+  function opts(list, val, fmt) { return list.map(function (n) { return '<option value="' + n + '"' + (n === val ? ' selected' : '') + '>' + fmt(n) + '</option>'; }).join(''); }
+
+  // ---------- sourate : apprentissage (marquage + répétition) ----------
   function viewSurah(s, startA) {
     if (!(s >= 1 && s <= 114)) { location.hash = '#/map'; return; }
     var len = Q.surahLen(s), r = Q.surahRange(s);
     var first = Q.juzOf(r[0]), last = Q.juzOf(r[1]);
+    var pf = Math.min(startA || 1, len), pt = Math.min(len, pf + 4);
     var h = '<div class="page' + (A.testMode ? ' hide-ar' : '') + '" id="spage">' +
       '<div class="row"><a href="#/map" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a>' +
       '<div style="flex:1;min-width:0"><div style="font-size:19px;font-weight:700">' + s + ' · ' + esc(Q.surahName(s)) + '</div>' +
       '<div class="muted small">' + len + ' versets · Juz ' + first + (last !== first ? '–' + last : '') + ' · ' + (Q.D.surahs[s - 1][4] === 'M' ? 'mecquoise' : 'médinoise') + '</div></div>' +
       '<div class="ar-name" style="font-size:28px">' + esc(Q.surahAr(s)) + '</div></div>' +
+      '<div class="row wrap"><a class="btn sm ghost" href="#/read/' + s + '/' + (startA || 1) + '">' + ic('book', 16) + ' Mode lecture</a>' +
+      '<label class="check" style="margin-left:auto"><input type="checkbox" id="tTest"' + (A.testMode ? ' checked' : '') + '>Mode test</label></div>' +
+      displayPanel() +
 
-      '<div class="card col" style="gap:10px">' +
-      '<div class="row wrap" style="gap:8px"><button class="btn sm" id="playAll"></button>' +
-      '<select class="mini" id="reciter" aria-label="Récitateur">' + Q.RECITERS.map(function (x) { return '<option value="' + x.id + '"' + (x.id === S().reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' +
-      '<select class="mini" id="repeat" aria-label="Répétitions">' + [1, 2, 3, 5, 10].map(function (n) { return '<option value="' + n + '"' + (n === S().repeat ? ' selected' : '') + '>×' + n + '</option>'; }).join('') + '</select></div>' +
-      '<div class="row wrap" style="gap:4px 14px"><label class="check"><input type="checkbox" id="tTr"' + (S().translit ? ' checked' : '') + '>Phonétique</label>' +
-      '<label class="check"><input type="checkbox" id="tFr"' + (S().trans ? ' checked' : '') + '>Traduction</label>' +
-      '<label class="check"><input type="checkbox" id="tTest"' + (A.testMode ? ' checked' : '') + '>Mode test</label></div>' +
-      '<div class="muted xs">Écouter = à partir du verset choisi (ou du 1er). Le bouton ▶ d\'un verset ne joue que ce verset.</div></div>' +
+      '<div class="card col" style="gap:10px"><div class="row between"><h2>Répéter</h2><button class="btn sm ghost" id="playAll" data-label="Écouter tout"></button></div>' +
+      '<div class="row wrap" style="gap:8px"><span class="small muted">Versets</span><input class="mini" type="number" id="pFrom" min="1" max="' + len + '" value="' + pf + '">' +
+      '<span class="small muted">à</span><input class="mini" type="number" id="pTo" min="1" max="' + len + '" value="' + pt + '"></div>' +
+      '<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">' +
+      '<label class="field">Chaque verset<select id="pEach">' + opts([1, 2, 3, 5, 7, 10, 20], S().repEach, function (n) { return '×' + n; }) + '</select></label>' +
+      '<label class="field">La portion<select id="pAll">' + opts([1, 2, 3, 5, 10, 20], S().repAll, function (n) { return '×' + n; }) + '</select></label>' +
+      '<label class="field">Pause<select id="pPause">' + opts([0, 1, 2, 3, 5], S().repPause, function (n) { return n + ' s'; }) + '</select></label></div>' +
+      '<button class="btn" id="pGo"></button><div class="muted small" id="repStatus" aria-live="polite"></div>' +
+      '<div class="muted xs">Ex. : versets 1 à 5, chaque verset ×3, la portion ×2 → 1,1,1,2,2,2…5,5,5 puis on recommence. Le bouton ' + '↻' + ' d\'un verset répète juste celui-là.</div></div>' +
 
       '<div class="card col" style="gap:10px"><div class="row between"><h2>Mes versets</h2><div class="muted small" id="ssum"></div></div>' +
       '<div class="seg" id="brush">' + [[2, 'Mémorisé'], [1, 'En cours'], [0, 'Effacer']].map(function (b) { return '<button data-b="' + b[0] + '" class="' + (A.brush === b[0] ? 'on' : '') + '">' + b[1] + '</button>'; }).join('') + '</div>' +
@@ -421,6 +483,7 @@
       '<div id="verses" class="col"><div class="empty">Chargement du texte…</div></div></div>';
     mount(h, 'map');
     updatePlayBtn();
+    var VS = null;
     var renderChips = function () {
       var c = '', m = 0, k = 0;
       for (var a = 1; a <= len; a++) {
@@ -429,11 +492,33 @@
       }
       document.getElementById('chips').innerHTML = c;
       document.getElementById('ssum').textContent = m + ' mémorisés · ' + k + ' en cours';
-      document.querySelectorAll('.verse .badge').forEach(function (b) {
-        var a2 = +b.dataset.a, v2 = A.arr[r[0] + a2 - 1]; b.className = 'badge s' + v2;
-      });
+      document.querySelectorAll('.verse .badge').forEach(function (b) { b.className = 'badge s' + A.arr[r[0] + (+b.dataset.a) - 1]; });
+    };
+    var readRange = function () {
+      var f = Math.max(1, Math.min(len, +document.getElementById('pFrom').value || 1));
+      var t = Math.max(1, Math.min(len, +document.getElementById('pTo').value || f));
+      return [Math.min(f, t), Math.max(f, t)];
+    };
+    var launchRepeat = function () {
+      var rg = readRange();
+      S().repEach = +document.getElementById('pEach').value; S().repAll = +document.getElementById('pAll').value; S().repPause = +document.getElementById('pPause').value; Store.save();
+      playPlan(s, repeatPlan(rg[0], rg[1], S().repEach, S().repAll), { pause: S().repPause });
+    };
+    var renderVerses = function () {
+      if (!VS) return;
+      var html = VS.map(function (v) {
+        var st = A.arr[r[0] + v.a - 1];
+        return '<div class="verse" id="v' + v.a + '"><div class="row between"><button class="badge s' + st + '" data-a="' + v.a + '" data-act="cycle" aria-label="Changer l\'état du verset ' + v.a + '">' + v.a + '</button>' +
+          '<div class="row" style="gap:6px"><span class="muted xs">p. ' + v.page + '</span>' +
+          '<button class="iconbtn sm" data-act="weak" data-a="' + v.a + '" aria-label="Signaler un point faible">' + ic('flag', 16) + '</button>' +
+          '<button class="iconbtn sm" data-act="rep1" data-a="' + v.a + '" aria-label="Répéter ce verset">' + ic('review', 15) + '</button>' +
+          '<button class="iconbtn sm" data-act="play1" data-a="' + v.a + '" aria-label="Écouter ce verset">' + ic('play', 14) + '</button></div></div>' +
+          textBlock(v, A.testMode) + '</div>';
+      }).join('');
+      document.getElementById('verses').innerHTML = basmala(s) + html + CREDITS;
     };
     renderChips();
+    bindDisplay(renderVerses);
     document.getElementById('chips').addEventListener('click', safe('Marquage', function (e) {
       var b = e.target.closest('.cell'); if (!b) return;
       setStatus([r[0] + (+b.dataset.a) - 1], A.brush); renderChips();
@@ -444,55 +529,175 @@
       var list = []; for (var a = Math.min(f, t); a <= Math.max(f, t); a++) list.push(r[0] + a - 1);
       setStatus(list, A.brush); renderChips(); toast('Versets ' + Math.min(f, t) + ' à ' + Math.max(f, t) + ' mis à jour');
     });
-    bind('#reciter', 'change', function (el) { S().reciter = el.value; Store.save(); if (P.playing) playVerses(s, P.queue.slice(P.idx)); });
-    bind('#repeat', 'change', function (el) { S().repeat = +el.value; Store.save(); });
-    bind('#tTr', 'change', function (el) { S().translit = el.checked; Store.save(); $app.querySelectorAll('.verse .tr').forEach(function (x) { x.hidden = !el.checked; }); });
-    bind('#tFr', 'change', function (el) { S().trans = el.checked; Store.save(); $app.querySelectorAll('.verse .fr').forEach(function (x) { x.hidden = !el.checked; }); });
     bind('#tTest', 'change', function (el) {
       A.testMode = el.checked; document.getElementById('spage').classList.toggle('hide-ar', el.checked);
       $app.querySelectorAll('.verse .ar').forEach(function (x) { x.classList.toggle('masked', el.checked); });
     });
-    bind('#playAll', 'click', function () {
-      if (P.playing) { stopAudio(); return; }
-      var from = A.sel || startA || 1, list = []; for (var a = from; a <= len; a++) list.push(a);
-      playVerses(s, list);
-    });
+    bind('#playAll', 'click', function () { if (P.playing) stopAudio(); else playPlan(s, simplePlan(A.sel || startA || 1, len)); });
+    bind('#pGo', 'click', function () { if (P.playing) stopAudio(); else launchRepeat(); });
+    document.getElementById('verses').addEventListener('click', safe('Verset', function (e) {
+      var ar = e.target.closest('.ar.masked'); if (ar) { ar.classList.remove('masked'); return; }
+      var b = e.target.closest('[data-act]'); if (!b) return;
+      var a = +b.dataset.a, gi = r[0] + a - 1;
+      A.sel = a;
+      if (b.dataset.act === 'play1') { if (P.playing && P.plan.length === 1 && P.plan[0].a === a) stopAudio(); else playPlan(s, simplePlan(a, a)); }
+      else if (b.dataset.act === 'rep1') { document.getElementById('pFrom').value = a; document.getElementById('pTo').value = a; launchRepeat(); }
+      else if (b.dataset.act === 'cycle') { var nv = A.arr[gi] === 0 ? 1 : A.arr[gi] === 1 ? 2 : 0; setStatus([gi], nv); renderChips(); }
+      else if (b.dataset.act === 'weak') {
+        var note = prompt('Point faible sur ' + Q.surahName(s) + ' ' + a + ' (note facultative, ex. « confondu avec… ») :', '');
+        if (note === null) return;
+        var w = D().weak.filter(function (x) { return x.s === s && x.a === a; })[0];
+        if (w) { w.n++; if (note) w.note = note; } else D().weak.push({ s: s, a: a, note: note, n: 1 });
+        Store.save(); toast('Ajouté aux points faibles');
+      }
+    }));
 
     Q.fetchSurah(s).then(function (vs) {
       if (A.view !== 'surah:' + s) return;
-      var html = vs.map(function (v) {
-        var st = A.arr[r[0] + v.a - 1];
-        return '<div class="verse" id="v' + v.a + '"><div class="row between"><button class="badge s' + st + '" data-a="' + v.a + '" data-act="cycle" aria-label="Changer l\'état du verset ' + v.a + '">' + v.a + '</button>' +
-          '<div class="row" style="gap:6px"><span class="muted xs">p. ' + v.page + '</span>' +
-          '<button class="iconbtn sm" data-act="weak" data-a="' + v.a + '" aria-label="Signaler un point faible">' + ic('flag', 16) + '</button>' +
-          '<button class="iconbtn sm" data-act="play1" data-a="' + v.a + '" aria-label="Écouter ce verset">' + ic('play', 14) + '</button></div></div>' +
-          '<div class="ar' + (A.testMode ? ' masked' : '') + '" style="font-size:' + S().arSize + 'px">' + esc(v.ar) + '</div>' +
-          '<div class="tr"' + (S().translit ? '' : ' hidden') + '>' + esc(S().trStyle === 'en' ? v.tr : Q.frTranslit(v.tr)) + '</div>' +
-          '<div class="fr"' + (S().trans ? '' : ' hidden') + '>' + esc(v.fr) + '</div></div>';
-      }).join('');
-      var box = document.getElementById('verses');
-      box.innerHTML = (s !== 1 && s !== 9 ? '<div class="ar" style="text-align:center;font-size:' + (S().arSize - 2) + 'px;color:#D9B26F">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>' : '') + html +
-        '<div class="muted xs" style="text-align:center">Traduction : Muhammad Hamidullah (celle de Mawaqit) · Texte : alquran.cloud · Audio : everyayah.com</div>';
-      box.addEventListener('click', safe('Verset', function (e) {
-        var ar = e.target.closest('.ar.masked'); if (ar) { ar.classList.remove('masked'); return; }
-        var b = e.target.closest('[data-act]'); if (!b) return;
-        var a = +b.dataset.a, gi = r[0] + a - 1;
-        A.sel = a;
-        if (b.dataset.act === 'play1') { if (P.playing && P.queue.length === 1 && P.queue[0] === a) stopAudio(); else playVerses(s, [a]); }
-        else if (b.dataset.act === 'cycle') { var nv = A.arr[gi] === 0 ? 1 : A.arr[gi] === 1 ? 2 : 0; setStatus([gi], nv); renderChips(); }
-        else if (b.dataset.act === 'weak') {
-          var note = prompt('Point faible sur ' + Q.surahName(s) + ' ' + a + ' (note facultative, ex. « confondu avec… ») :', '');
-          if (note === null) return;
-          var w = D().weak.filter(function (x) { return x.s === s && x.a === a; })[0];
-          if (w) { w.n++; if (note) w.note = note; } else D().weak.push({ s: s, a: a, note: note, n: 1 });
-          Store.save(); toast('Ajouté aux points faibles');
-        }
-      }));
-      renderChips();
+      VS = vs; renderVerses(); renderChips();
       if (startA > 1) { var el = document.getElementById('v' + startA); if (el) el.scrollIntoView({ block: 'center' }); }
     }).catch(function (e) {
       showError('Chargement du texte', e);
-      var box = document.getElementById('verses'); if (box) box.innerHTML = '<div class="empty">Texte indisponible (connexion ?). Le marquage des versets reste possible au-dessus.</div>';
+      var box = document.getElementById('verses'); if (box) box.innerHTML = '<div class="empty">Texte indisponible (connexion ?). Le marquage et la répétition audio restent possibles au-dessus.</div>';
+    });
+  }
+
+  // ---------- lecture libre (marque-page, compteur par verset, khatma) ----------
+  function RD() {
+    var d = D();
+    if (!d.reading) d.reading = {};
+    var rd = d.reading;
+    if (!rd.counts) rd.counts = {};
+    if (!rd.khatma) rd.khatma = { n: 0, start: today(), done: {}, total: 0 };
+    if (!rd.khatma.done) rd.khatma.done = {};
+    return rd;
+  }
+  function readCount(s, a) { var c = RD().counts[s]; return c ? (c[a - 1] || 0) : 0; }
+  function markRead(s, a) {
+    var key = s + ':' + a;
+    if (A.readSession[key]) return;
+    A.readSession[key] = 1;
+    var rd = RD(), len = Q.surahLen(s);
+    var c = rd.counts[s]; if (!c) { c = rd.counts[s] = []; }
+    while (c.length < len) c.push(0);
+    c[a - 1]++;
+    var k = rd.khatma, str = k.done[s] || '';
+    while (str.length < len) str += '0';
+    if (str[a - 1] !== '1') { str = str.slice(0, a - 1) + '1' + str.slice(a); k.total++; }
+    k.done[s] = str;
+    logAdd('rd', 1);
+    if (k.total >= Q.N) {
+      k.n++; k.done = {}; k.total = 0; k.start = today();
+      toast('Khatma terminée, ma shaa Allah ! (' + k.n + ')');
+    }
+    Store.save();
+    var el = document.getElementById('c' + a); if (el) el.textContent = 'lu ×' + c[a - 1];
+  }
+  function viewReadHome() {
+    var rd = RD(), k = rd.khatma, L = D().log, t = today();
+    var todayRd = (L[t] && L[t].rd) || 0, week = 0, total = 0;
+    for (var i = 0; i < 7; i++) { var x = L[addDays(t, -i)]; if (x) week += x.rd || 0; }
+    Object.keys(rd.counts).forEach(function (s) { rd.counts[s].forEach(function (n) { total += n; }); });
+    var kp = k.total / Q.N * 100;
+    var h = '<div class="page"><h1>Lire le Coran</h1>';
+    if (rd.last) {
+      h += '<a class="card link alt" href="#/read/' + rd.last.s + '/' + rd.last.a + '"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('book', 22, '#D9B26F') + '</div>' +
+        '<div style="flex:1"><div class="muted small">Reprendre là où tu t\'es arrêté · ' + esc(fmtDate(rd.last.at)) + '</div><div style="font-weight:600;margin-top:2px">' + esc(Q.surahName(rd.last.s)) + ' · verset ' + rd.last.a + '</div></div>' +
+        '<div class="ar-name" style="font-size:22px">' + esc(Q.surahAr(rd.last.s)) + '</div></a>';
+    } else {
+      h += '<a class="card link alt" href="#/read/1/1"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('book', 22, '#D9B26F') + '</div><div style="flex:1"><div style="font-weight:600">Commencer à lire</div><div class="muted small">Al-Fātiha · verset 1</div></div>' + ic('next', 18, '#A3B1A9') + '</a>';
+    }
+    h += '<div class="card col" style="gap:10px"><div class="row between"><h2>Khatma n°' + (k.n + 1) + '</h2><div style="font-size:13px;color:#D9B26F;font-weight:600;white-space:nowrap">' + pct(kp) + ' %</div></div>' +
+      '<div class="bar"><i style="width:' + kp + '%"></i></div>' +
+      '<div class="muted small">' + k.total + ' / 6 236 versets lus' + (k.start ? ' · commencée le ' + esc(fmtDate(k.start, { day: 'numeric', month: 'long' })) : '') + (k.n ? ' · ' + k.n + ' khatma' + (k.n > 1 ? 's' : '') + ' terminée' + (k.n > 1 ? 's' : '') : '') + '</div>' +
+      '<button class="btn sm ghost" id="kReset" style="align-self:flex-start">Recommencer une khatma</button></div>' +
+      '<div class="stats3"><div class="stat"><span class="muted xs">Aujourd\'hui</span><b>' + todayRd + '<span class="muted" style="font-size:12px"> v.</span></b></div>' +
+      '<div class="stat"><span class="muted xs">7 jours</span><b>' + week + '<span class="muted" style="font-size:12px"> v.</span></b></div>' +
+      '<div class="stat"><span class="muted xs">Lectures</span><b>' + total + '</b></div></div>' +
+      '<input type="text" id="rsearch" placeholder="Chercher une sourate (nom ou numéro)…">' +
+      '<div class="col" style="gap:6px" id="rlist">';
+    for (var s = 1; s <= 114; s++) {
+      var len = Q.surahLen(s), done = (k.done[s] || '').split('').filter(function (c) { return c === '1'; }).length;
+      h += '<a class="card row" data-s="' + s + '" href="#/read/' + s + '/1" style="text-decoration:none;color:inherit;padding:10px 14px">' +
+        '<div class="badge' + (done === len ? ' s2' : done ? ' s1' : '') + '">' + s + '</div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">' + esc(Q.surahName(s)) + '</div>' +
+        '<div class="muted xs">' + len + ' versets' + (done ? ' · ' + done + ' lus' : '') + '</div></div><div class="ar-name" style="font-size:20px">' + esc(Q.surahAr(s)) + '</div></a>';
+    }
+    h += '</div></div>';
+    mount(h, 'read');
+    bind('#kReset', 'click', function () {
+      if (!confirm('Recommencer une nouvelle khatma à zéro ? (le nombre de lectures par verset est conservé)')) return;
+      var kk = RD().khatma; kk.done = {}; kk.total = 0; kk.start = today(); Store.save(); viewReadHome();
+    });
+    bind('#rsearch', 'input', function (el) {
+      var q = el.value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      $app.querySelectorAll('#rlist [data-s]').forEach(function (c) {
+        var n = +c.dataset.s, nm = Q.surahName(n).toLowerCase().replace(/[^a-z0-9]/g, '');
+        c.style.display = !q || String(n) === q || nm.indexOf(q) >= 0 ? '' : 'none';
+      });
+    });
+  }
+  function viewReader(s, startA) {
+    if (!(s >= 1 && s <= 114)) { location.hash = '#/read'; return; }
+    var len = Q.surahLen(s);
+    startA = Math.max(1, Math.min(len, startA || 1));
+    var h = '<div class="page">' +
+      '<div class="row"><a href="#/read" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a>' +
+      '<div style="flex:1;min-width:0"><div style="font-size:19px;font-weight:700">' + s + ' · ' + esc(Q.surahName(s)) + '</div><div class="muted small">' + len + ' versets · lecture</div></div>' +
+      '<div class="ar-name" style="font-size:28px">' + esc(Q.surahAr(s)) + '</div></div>' +
+      '<div class="row wrap"><button class="btn sm" id="playAll" data-label="Écouter d\'ici"></button>' +
+      '<a class="btn sm ghost" href="#/s/' + s + '/' + startA + '">' + ic('plus', 16) + ' Apprendre</a><span class="muted small" id="repStatus" style="margin-left:auto"></span></div>' +
+      displayPanel() +
+      '<div id="verses" class="col"><div class="empty">Chargement du texte…</div></div>' +
+      '<div class="row" style="justify-content:space-between">' +
+      (s > 1 ? '<a class="btn sm ghost" href="#/read/' + (s - 1) + '/1">' + ic('back', 16) + ' ' + esc(Q.surahName(s - 1)) + '</a>' : '<span></span>') +
+      (s < 114 ? '<a class="btn sm" href="#/read/' + (s + 1) + '/1">' + esc(Q.surahName(s + 1)) + ' ' + ic('next', 16) + '</a>' : '') + '</div>' +
+      '<div class="muted xs" style="text-align:center">Un verset compte comme lu quand il reste affiché ~1,5 s à l\'écran, ou quand son audio se termine.</div></div>';
+    mount(h, 'read');
+    updatePlayBtn();
+    var VS = null, visible = {};
+    var current = function () { var ks = Object.keys(visible).map(Number); return ks.length ? Math.min.apply(null, ks) : startA; };
+    var saveLast = function () { RD().last = { s: s, a: current(), at: today() }; Store.save(); };
+    var timers = {};
+    var renderVerses = function () {
+      if (!VS) return;
+      document.getElementById('verses').innerHTML = basmala(s) + VS.map(function (v) {
+        var n = readCount(s, v.a);
+        return '<div class="verse" id="v' + v.a + '" data-a="' + v.a + '"><div class="row between"><span class="badge">' + v.a + '</span>' +
+          '<div class="row" style="gap:6px"><span class="muted xs" id="c' + v.a + '">' + (n ? 'lu ×' + n : '') + '</span>' +
+          '<button class="iconbtn sm" data-act="play1" data-a="' + v.a + '" aria-label="Écouter ce verset">' + ic('play', 14) + '</button></div></div>' +
+          textBlock(v, false) + '</div>';
+      }).join('') + CREDITS;
+      if (A.io) A.io.disconnect();
+      A.io = new IntersectionObserver(function (entries) {
+        var vh = window.innerHeight || 800;
+        entries.forEach(function (en) {
+          var a = +en.target.dataset.a;
+          var seen = en.isIntersecting && (en.intersectionRatio >= 0.6 || en.intersectionRect.height >= vh * 0.5);
+          if (en.isIntersecting) visible[a] = 1; else delete visible[a];
+          if (seen) { if (!timers[a]) timers[a] = setTimeout(function () { delete timers[a]; markRead(s, a); }, 1500); }
+          else { clearTimeout(timers[a]); delete timers[a]; }
+        });
+        clearTimeout(A.lastTimer); A.lastTimer = setTimeout(saveLast, 1200);
+      }, { threshold: [0, 0.3, 0.6, 1] });
+      document.querySelectorAll('#verses .verse').forEach(function (el) { A.io.observe(el); });
+    };
+    bindDisplay(renderVerses);
+    bind('#playAll', 'click', function () {
+      if (P.playing) { stopAudio(); return; }
+      playPlan(s, simplePlan(current(), len), { onVerseEnd: markRead });
+    });
+    document.getElementById('verses').addEventListener('click', safe('Verset', function (e) {
+      var b = e.target.closest('[data-act="play1"]'); if (!b) return;
+      var a = +b.dataset.a;
+      if (P.playing && P.plan.length === 1 && P.plan[0].a === a) stopAudio(); else playPlan(s, simplePlan(a, a), { onVerseEnd: markRead });
+    }));
+    Q.fetchSurah(s).then(function (vs) {
+      if (A.view !== 'read:' + s) return;
+      VS = vs; renderVerses();
+      if (startA > 1) { var el = document.getElementById('v' + startA); if (el) el.scrollIntoView({ block: 'start' }); }
+    }).catch(function (e) {
+      showError('Chargement du texte', e);
+      var box = document.getElementById('verses'); if (box) box.innerHTML = '<div class="empty">Texte indisponible (connexion ?).</div>';
     });
   }
 
@@ -587,7 +792,7 @@
     var L = D().log, h = '<div class="heat">';
     var start = addDays(today(), -(wdIdx(today()) + 28)); // 5 semaines, alignées sur le lundi
     for (var i = 0; i < 35; i++) {
-      var d = addDays(start, i), x = L[d], v = x ? (x.l || 0) + (x.r || 0) * 3 : 0;
+      var d = addDays(start, i), x = L[d], v = x ? (x.l || 0) + (x.r || 0) * 3 + Math.ceil((x.rd || 0) / 5) : 0;
       var c = d > today() ? 'transparent' : v === 0 ? '#1C2822' : v < 4 ? '#4A4128' : v < 10 ? '#8A7442' : '#D9B26F';
       h += '<i style="background:' + c + '" title="' + d + '"></i>';
     }
@@ -605,7 +810,7 @@
       '<label class="field">Récitateur par défaut<select id="pRec">' + Q.RECITERS.map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
       '<label class="field">Pourcentage affiché<select id="pPct"><option value="pages"' + (s.pct === 'pages' ? ' selected' : '') + '>Par pages (plus fidèle)</option><option value="verses"' + (s.pct === 'verses' ? ' selected' : '') + '>Par nombre de versets</option></select></label>' +
       '<label class="field">Révisions max par jour (pages)<input type="number" id="pMax" min="1" max="40" value="' + s.maxReview + '"></label>' +
-      '<label class="field">Taille du texte arabe : <span id="arv">' + s.arSize + '</span> px<input type="range" id="pAr" min="20" max="44" value="' + s.arSize + '"></label>' +
+      '<label class="field"><span>Taille du texte arabe : <span id="arv">' + s.arSize + '</span> px</span><input type="range" id="pAr" min="20" max="44" value="' + s.arSize + '"></label>' +
       '<div class="ar" id="arPrev" style="font-size:' + s.arSize + 'px">ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ</div>' +
       '<label class="field">Style de la phonétique<select id="pTrS"><option value="fr"' + (s.trStyle !== 'en' ? ' selected' : '') + '>Français (Qâlou soubhâna…)</option><option value="en"' + (s.trStyle === 'en' ? ' selected' : '') + '>Anglais (Qaaloo subhaana…)</option></select></label>' +
       '<label class="check"><input type="checkbox" id="pTr"' + (s.translit ? ' checked' : '') + '>Afficher la phonétique</label>' +
@@ -660,6 +865,10 @@
     if (v !== 'profile') Store.onSaveState = function () {};
     try {
       if (v === 's') { A.view = 'surah:' + (+parts[1]); A.sel = +parts[2] || null; viewSurah(+parts[1], +parts[2] || 1); }
+      else if (v === 'read') {
+        if (parts[1]) { A.view = 'read:' + (+parts[1]); viewReader(+parts[1], +parts[2] || 1); }
+        else { A.view = 'read'; viewReadHome(); }
+      }
       else if (v === 'map') { A.view = 'map'; viewMap(); }
       else if (v === 'goal') { A.view = 'goal'; viewGoal(); }
       else if (v === 'review') { A.view = 'review'; viewReview(); }
