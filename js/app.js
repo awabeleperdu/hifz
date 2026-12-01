@@ -362,159 +362,112 @@
     box.querySelector('#clearAll').onclick = safe('Effacer', function () { if (confirm('Effacer la progression de ce ' + (mode === 'juz' ? 'juz' : 'hizb') + ' ?')) { setStatus(list, 0); viewMap(); } });
   }
 
-  // ---------- lecteur audio (type Spotify, sans coupure) ----------
+  // ---------- lecteur audio (type Spotify) ----------
   // Plan = liste d'éléments { s, a, info, rec } joués à la suite.
-  // Moteur Web Audio : chaque verset est décodé à l'avance, ses micro-silences de début/fin sont retirés,
-  // puis il est programmé pile à la fin du précédent (précision à l'échantillon) -> enchaînement continu.
-  // Le son passe par un lecteur <audio> (flux) pour garder la lecture en arrière-plan et les commandes de l'écran verrouillé.
+  // Double tampon : pendant qu'un verset joue, le suivant est déjà téléchargé et chargé dans un 2e lecteur
+  // -> plus de blanc de chargement entre deux versets. Les versets téléchargés (hors-ligne) sont lus depuis le cache.
   var AUDIO_CACHE = 'hifz-audio-v1';
-  var P = { plan: [], idx: 0, playing: false, paused: false, pause: 0, loop: false, onVerseEnd: null, timer: null,
-    ctx: null, out: null, media: null, gen: 0, schedIdx: 0, nextTime: 0, sources: [], scheduling: false, mem: {}, memKeys: [], dec: {}, decKeys: [] };
+  var P = { plan: [], idx: 0, playing: false, paused: false, pause: 0, onVerseEnd: null, timer: null,
+    els: [new Audio(), new Audio()], cur: 0, pre: { idx: -1, url: null }, urls: [] };
+  P.els.forEach(function (el, i) {
+    el.preload = 'auto';
+    el.addEventListener('ended', safe('Audio', function () { if (i === P.cur) onEnded(); }));
+    el.addEventListener('error', function () {
+      if (i !== P.cur || !P.playing || !el.getAttribute('src')) return;
+      var it = P.plan[P.idx];
+      showError('Audio', { message: 'Lecture impossible : ' + (it ? Q.surahName(it.s) + ' ' + it.a : '') + ' (connexion ? récitateur indisponible pour ce verset ?)' });
+      stopAudio();
+    });
+  });
   window.__hifzPlayer = P; // pour le diagnostic
   function itemRec(it) { return it.rec || S().reciter; }
   function itemUrl(it) { return Q.audioUrl(itemRec(it), it.s, it.a); }
-  function ensureCtx() {
-    if (!P.ctx) {
-      var C = window.AudioContext || window.webkitAudioContext;
-      if (!C) throw new Error('Ton navigateur ne gère pas Web Audio');
-      P.ctx = new C();
-      P.out = P.ctx.createGain();
-      var direct = function () { try { P.out.disconnect(); } catch (e) {} P.out.connect(P.ctx.destination); P.media = null; };
-      try {
-        var dest = P.ctx.createMediaStreamDestination();
-        P.out.connect(dest);
-        P.media = new Audio(); P.media.srcObject = dest.stream;
-        var pr = P.media.play(); if (pr && pr.catch) pr.catch(direct);
-      } catch (e) { direct(); }
-    }
-    if (P.ctx.state === 'suspended') P.ctx.resume();
-    if (P.media && P.media.paused) { var p2 = P.media.play(); if (p2 && p2.catch) p2.catch(function () {}); }
-  }
-  // fichier audio du verset : depuis le cache hors-ligne si téléchargé, sinon internet (petite mémoire pour les répétitions)
-  function getBlob(it) {
+  // renvoie une URL locale (blob) du verset : depuis le cache hors-ligne si téléchargé, sinon depuis internet
+  function blobUrlFor(it) {
     var url = itemUrl(it);
-    if (P.mem[url]) return Promise.resolve(P.mem[url]);
+    P.mem = P.mem || {}; P.memKeys = P.memKeys || [];
+    if (P.mem[url]) { var u0 = URL.createObjectURL(P.mem[url]); P.urls.push(u0); if (P.urls.length > 8) URL.revokeObjectURL(P.urls.shift()); return Promise.resolve(u0); }
     var fromCache = window.caches ? caches.open(AUDIO_CACHE).then(function (c) { return c.match(url); }) : Promise.resolve(null);
     return fromCache.then(function (res) {
       return res || fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' pour ' + url); return r; });
     }).then(function (r) { return r.blob(); }).then(function (b) {
       P.mem[url] = b; P.memKeys.push(url); if (P.memKeys.length > 12) delete P.mem[P.memKeys.shift()];
-      return b;
+      var u = URL.createObjectURL(b); P.urls.push(u);
+      if (P.urls.length > 8) URL.revokeObjectURL(P.urls.shift());
+      return u;
     });
   }
-  // retire le silence en début et fin de fichier (seuil ≈ -42 dB, on garde 15 ms de marge)
-  function trimInfo(buf) {
-    var ch = buf.getChannelData(0), sr = buf.sampleRate, n = ch.length, th = 0.008;
-    var s = 0, maxS = Math.min(n, Math.floor(sr * 0.6));
-    while (s < maxS && Math.abs(ch[s]) < th) s++;
-    var e = n - 1, minE = Math.max(0, n - Math.floor(sr * 0.6));
-    while (e > minE && Math.abs(ch[e]) < th) e--;
-    var m = Math.floor(sr * 0.015);
-    s = Math.max(0, s - m); e = Math.min(n, e + m);
-    if (e - s < sr * 0.2) { s = 0; e = n; }
-    return { buf: buf, start: s / sr, dur: (e - s) / sr };
+  function preloadNext() {
+    var n = P.idx + 1;
+    if (n >= P.plan.length) return;
+    var myPlan = P.plan, other = P.els[1 - P.cur];
+    P.pre = { idx: n, url: null, plan: myPlan };
+    blobUrlFor(P.plan[n]).then(function (u) {
+      if (P.plan !== myPlan || P.pre.idx !== n) return;
+      other.src = u; other.load(); P.pre.url = u;
+    }).catch(function () { /* on réessaiera au moment de jouer */ });
   }
-  function decodeItem(it) {
-    var url = itemUrl(it);
-    if (P.dec[url]) return Promise.resolve(P.dec[url]);
-    return getBlob(it).then(function (b) { return b.arrayBuffer(); }).then(function (ab) {
-      return new Promise(function (ok, ko) { P.ctx.decodeAudioData(ab, ok, function (e) { ko(e || new Error('Décodage audio impossible')); }); });
-    }).then(function (buf) {
-      var d = trimInfo(buf);
-      P.dec[url] = d; P.decKeys.push(url); if (P.decKeys.length > 8) delete P.dec[P.decKeys.shift()];
-      return d;
-    });
-  }
-  // programme le prochain verset juste après le précédent (on garde toujours 1 verset d'avance)
-  function scheduleNext() {
-    if (!P.playing || P.scheduling) return;
-    var i = P.schedIdx;
-    if (i >= P.plan.length) { if (P.loop) i = 0; else return; }
-    if (((i - P.idx + P.plan.length) % P.plan.length) > 1 && P.sources.length > 0) return;
-    P.scheduling = true;
-    var gen = P.gen;
-    decodeItem(P.plan[i]).then(function (d) {
-      P.scheduling = false;
-      if (gen !== P.gen || !P.playing) return;
-      var src = P.ctx.createBufferSource(); src.buffer = d.buf; src.connect(P.out);
-      var when = Math.max(P.nextTime, P.ctx.currentTime + 0.04);
-      src.start(when, d.start, d.dur);
-      P.nextTime = when + d.dur + (P.pause || 0);
-      var entry = { src: src, i: i, when: when, dur: d.dur };
-      P.sources.push(entry);
-      src.onended = safe('Audio', function () {
-        if (gen !== P.gen) return;
-        P.sources = P.sources.filter(function (x) { return x !== entry; });
-        itemEnded(i);
-      });
-      P.schedIdx = i + 1;
-      if (P.sources.length < 2) scheduleNext();
-    }).catch(function (e) {
-      P.scheduling = false;
-      if (gen !== P.gen) return;
-      var it = P.plan[i];
-      showError('Audio', { message: 'Lecture impossible : ' + (it ? Q.surahName(it.s) + ' ' + it.a : '') + ' — ' + (e && e.message || e) + ' (connexion ? récitateur indisponible ?)' });
-      stopAudio();
-    });
-  }
-  function itemStarted(i) {
-    if (!P.playing) return;
-    var it = P.plan[i]; P.idx = i;
+  function startEl(el, it) {
+    var p = el.play();
+    if (p && p.catch) p.catch(function (e) { if (e.name !== 'AbortError') showError('Lecture audio', e); });
     highlight(it); playStatus(it.info || ''); updateMedia(); renderMini();
+    preloadNext();
   }
-  function itemEnded(i) {
-    var it = P.plan[i];
-    if (P.onVerseEnd && it) P.onVerseEnd(it.s, it.a);
-    var next = i + 1;
-    if (next >= P.plan.length) {
-      if (!P.loop) { stopAudio(); playStatus('Terminé ✓'); return; }
-      next = 0;
+  function playCurrent() {
+    if (!P.playing) return;
+    var it = P.plan[P.idx], myPlan = P.plan, myIdx = P.idx;
+    P.paused = false;
+    if (P.pre.idx === P.idx && P.pre.url && P.pre.plan === P.plan) { // déjà préchargé dans l'autre lecteur : on bascule
+      P.els[P.cur].pause(); P.cur = 1 - P.cur; P.pre = { idx: -1, url: null };
+      startEl(P.els[P.cur], it); return;
     }
-    if (P.pause > 0) { clearTimeout(P.timer); P.timer = setTimeout(function () { itemStarted(next); }, P.pause * 1000); }
-    else itemStarted(next);
-    scheduleNext();
+    P.pre = { idx: -1, url: null };
+    playStatus('Chargement…'); renderMini();
+    blobUrlFor(it).then(function (u) {
+      if (P.plan !== myPlan || P.idx !== myIdx || !P.playing) return;
+      var el = P.els[P.cur]; el.src = u; startEl(el, it);
+    }).catch(function (e) { showError('Audio', e); stopAudio(); });
   }
-  function startFrom(i) {
-    P.gen++;
-    P.sources.forEach(function (x) { try { x.src.onended = null; x.src.stop(); } catch (e) {} });
-    P.sources = []; P.scheduling = false; clearTimeout(P.timer);
-    P.idx = i; P.schedIdx = i; P.nextTime = 0;
-    if (P.paused) { P.paused = false; P.ctx.resume(); }
-    playStatus('Chargement…'); itemStarted(i); scheduleNext();
+  function onEnded() {
+    var it = P.plan[P.idx];
+    if (P.onVerseEnd && it) P.onVerseEnd(it.s, it.a);
+    if (P.idx + 1 >= P.plan.length) {
+      if (P.loop && P.plan.length) { P.idx = 0; P.pre = { idx: -1, url: null }; playCurrent(); return; }
+      stopAudio(); playStatus('Terminé ✓'); return;
+    }
+    P.idx++;
+    if (P.pause > 0) { clearTimeout(P.timer); P.timer = setTimeout(playCurrent, P.pause * 1000); }
+    else playCurrent();
   }
   function playPlan(s, plan, opts) {
     stopAudio();
     if (!plan.length) return;
-    try { ensureCtx(); } catch (e) { showError('Audio', e); return; }
     plan.forEach(function (it) { if (!it.s) it.s = s; });
-    P.plan = plan; P.pause = (opts && opts.pause) || 0; P.loop = !!(opts && opts.loop);
-    P.onVerseEnd = (opts && opts.onVerseEnd) || null; P.playing = true; P.paused = false;
-    P.title = (opts && opts.title) || ''; P.tag = (opts && opts.tag) || '';
-    startFrom(0); updatePlayBtn();
+    P.plan = plan; P.idx = 0; P.pause = (opts && opts.pause) || 0; P.loop = !!(opts && opts.loop);
+    P.onVerseEnd = (opts && opts.onVerseEnd) || null; P.playing = true; P.title = (opts && opts.title) || ''; P.tag = (opts && opts.tag) || '';
+    playCurrent(); updatePlayBtn();
   }
   function stopAudio() {
-    P.gen++;
-    P.sources.forEach(function (x) { try { x.src.onended = null; x.src.stop(); } catch (e) {} });
-    P.sources = []; P.scheduling = false; clearTimeout(P.timer);
-    P.playing = false; P.paused = false; P.plan = []; P.onVerseEnd = null;
-    if (P.ctx && P.ctx.state === 'suspended') P.ctx.resume();
+    P.playing = false; P.paused = false; clearTimeout(P.timer);
+    P.els.forEach(function (el) { try { el.pause(); } catch (e) {} });
+    P.plan = []; P.onVerseEnd = null; P.pre = { idx: -1, url: null };
     highlight(null); updatePlayBtn(); playStatus(''); renderMini();
     if (navigator.mediaSession) navigator.mediaSession.playbackState = 'none';
   }
   function togglePause() {
-    if (!P.playing || !P.ctx) return;
-    if (P.paused) { P.paused = false; P.ctx.resume(); if (P.media) P.media.play().catch(function () {}); }
-    else { P.paused = true; P.ctx.suspend(); }
+    if (!P.playing) return;
+    var el = P.els[P.cur];
+    if (P.paused) { P.paused = false; el.play(); } else { P.paused = true; el.pause(); clearTimeout(P.timer); }
     renderMini(); updateMedia();
   }
   function jump(d) {
     if (!P.playing) return;
     var n = P.idx + d;
+    if (n < 0 || n >= P.plan.length) return;
     // en mode répétition, on saute au prochain verset différent
     var a0 = P.plan[P.idx].a;
     while (n > 0 && n < P.plan.length - 1 && P.plan[n].a === a0) n += d;
-    if (n < 0 || n >= P.plan.length) return;
-    startFrom(n);
+    P.els[P.cur].pause(); P.idx = n; P.pre = { idx: -1, url: null }; playCurrent();
   }
   function playStatus(t) { var el = document.getElementById('repStatus'); if (el) el.textContent = t; }
   function highlight(it) {
@@ -543,7 +496,7 @@
   }
   function changeReciter(id) {
     S().reciter = id; Store.save();
-    if (P.playing) { P.plan.forEach(function (it) { delete it.rec; }); startFrom(P.idx); }
+    if (P.playing) { P.plan.forEach(function (it) { delete it.rec; }); P.els[P.cur].pause(); P.pre = { idx: -1, url: null }; playCurrent(); }
   }
   function reciterName(id) { var r = Q.RECITERS.filter(function (x) { return x.id === id; })[0]; return r ? r.name : id; }
 
@@ -1082,7 +1035,7 @@
       '<div class="card col"><h2>Activité</h2>' + heatmap() + '</div>' +
       '<div class="card col"><h2>Données</h2><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label>' +
       '<button class="btn sm ghost" id="pReset" style="color:#E8A08F">Tout remettre à zéro</button></div></div>' +
-      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 5 (audio sans coupure)</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
+      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 6 (lecteur de la v4)</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
       '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
       (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
     mount(h, 'user');
