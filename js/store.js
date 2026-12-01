@@ -49,6 +49,8 @@
         firebase.initializeApp(cfg);
         auth = firebase.auth();
         db = firebase.firestore();
+        // garde une copie locale : l'appli s'ouvre aussi sans internet
+        db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
       } catch (e) { showError('Initialisation Firebase (vérifie js/firebase-config.js)', e); cb(null); return; }
 
       auth.getRedirectResult().catch(function (e) { showError('Connexion Google', e); });

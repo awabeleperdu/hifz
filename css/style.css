@@ -87,3 +87,10 @@ nav.tabs a.on{color:var(--gold)}
 .logo svg{display:block;margin:0 auto}
 hr.sep{border:0;height:1px;background:var(--line);margin:4px 0;width:100%}
 details#disp>summary{list-style:none}details#disp>summary::-webkit-details-marker{display:none}
+#mini{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:11;padding:0 8px 6px}
+#mini .in{max-width:544px;margin:0 auto;background:#1F2C25;border:1px solid var(--line2);border-radius:16px;padding:8px 10px;display:flex;align-items:center;gap:6px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#mini .mtitle{flex:1;min-width:0;background:none;border:0;text-align:left;padding:0;display:flex;flex-direction:column;gap:2px;color:var(--text)}
+#mini .mtitle b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mini .mtitle span{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.has-mini .page{padding-bottom:180px}
+body.has-mini #toast{bottom:150px}

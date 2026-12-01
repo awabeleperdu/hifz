@@ -31,7 +31,9 @@
     play: '<path d="M7 4v16l13-8z" fill="currentColor"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
     flame: '<path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/>',
     flag: '<path d="M5 21V4h11l-2 4 2 4H5"/>', check: '<path d="m5 12 5 5L20 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    read: '<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 20a2 2 0 0 0 2 2h13v-4"/>',
     book: '<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 20a2 2 0 0 0 2 2h13v-4"/>',
+    pause: '<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
   };
   function ic(n, size, color) {
@@ -181,7 +183,6 @@
     }).join('') + '</div></nav>';
   }
   function mount(html, on) {
-    stopAudio();
     if (A.io) { A.io.disconnect(); A.io = null; }
     $app.innerHTML = html + (on ? nav(on) : '');
     window.scrollTo(0, 0);
@@ -361,52 +362,130 @@
     box.querySelector('#clearAll').onclick = safe('Effacer', function () { if (confirm('Effacer la progression de ce ' + (mode === 'juz' ? 'juz' : 'hizb') + ' ?')) { setStatus(list, 0); viewMap(); } });
   }
 
-  // ---------- lecteur audio ----------
-  // Un « plan » = liste d'éléments { a: n° de verset, info: texte d'état }, joués à la suite (pause possible entre deux).
-  var P = { plan: [], idx: 0, s: 0, playing: false, pause: 0, onVerseEnd: null, timer: null, el: document.getElementById('player') };
-  P.el.addEventListener('ended', safe('Audio', function () {
-    var cur = P.plan[P.idx];
-    if (P.onVerseEnd && cur) P.onVerseEnd(P.s, cur.a);
-    P.idx++;
-    if (P.idx >= P.plan.length) { stopAudio(); playStatus('Terminé ✓'); return; }
-    clearTimeout(P.timer);
-    P.timer = setTimeout(playCurrent, P.pause * 1000);
-  }));
-  P.el.addEventListener('error', function () {
-    if (!P.playing) return;
-    showError('Audio', { message: 'Impossible de lire ' + P.el.src + ' (récitateur indisponible pour ce verset ? connexion ?)' });
-    stopAudio();
+  // ---------- lecteur audio (type Spotify) ----------
+  // Plan = liste d'éléments { s, a, info, rec } joués à la suite.
+  // Double tampon : pendant qu'un verset joue, le suivant est déjà téléchargé et chargé dans un 2e lecteur
+  // -> plus de blanc de chargement entre deux versets. Les versets téléchargés (hors-ligne) sont lus depuis le cache.
+  var AUDIO_CACHE = 'hifz-audio-v1';
+  var P = { plan: [], idx: 0, playing: false, paused: false, pause: 0, onVerseEnd: null, timer: null,
+    els: [new Audio(), new Audio()], cur: 0, pre: { idx: -1, url: null }, urls: [] };
+  P.els.forEach(function (el, i) {
+    el.preload = 'auto';
+    el.addEventListener('ended', safe('Audio', function () { if (i === P.cur) onEnded(); }));
+    el.addEventListener('error', function () {
+      if (i !== P.cur || !P.playing || !el.getAttribute('src')) return;
+      var it = P.plan[P.idx];
+      showError('Audio', { message: 'Lecture impossible : ' + (it ? Q.surahName(it.s) + ' ' + it.a : '') + ' (connexion ? récitateur indisponible pour ce verset ?)' });
+      stopAudio();
+    });
   });
+  window.__hifzPlayer = P; // pour le diagnostic
+  function itemRec(it) { return it.rec || S().reciter; }
+  function itemUrl(it) { return Q.audioUrl(itemRec(it), it.s, it.a); }
+  // renvoie une URL locale (blob) du verset : depuis le cache hors-ligne si téléchargé, sinon depuis internet
+  function blobUrlFor(it) {
+    var url = itemUrl(it);
+    P.mem = P.mem || {}; P.memKeys = P.memKeys || [];
+    if (P.mem[url]) { var u0 = URL.createObjectURL(P.mem[url]); P.urls.push(u0); if (P.urls.length > 8) URL.revokeObjectURL(P.urls.shift()); return Promise.resolve(u0); }
+    var fromCache = window.caches ? caches.open(AUDIO_CACHE).then(function (c) { return c.match(url); }) : Promise.resolve(null);
+    return fromCache.then(function (res) {
+      return res || fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' pour ' + url); return r; });
+    }).then(function (r) { return r.blob(); }).then(function (b) {
+      P.mem[url] = b; P.memKeys.push(url); if (P.memKeys.length > 12) delete P.mem[P.memKeys.shift()];
+      var u = URL.createObjectURL(b); P.urls.push(u);
+      if (P.urls.length > 8) URL.revokeObjectURL(P.urls.shift());
+      return u;
+    });
+  }
+  function preloadNext() {
+    var n = P.idx + 1;
+    if (n >= P.plan.length) return;
+    var myPlan = P.plan, other = P.els[1 - P.cur];
+    P.pre = { idx: n, url: null, plan: myPlan };
+    blobUrlFor(P.plan[n]).then(function (u) {
+      if (P.plan !== myPlan || P.pre.idx !== n) return;
+      other.src = u; other.load(); P.pre.url = u;
+    }).catch(function () { /* on réessaiera au moment de jouer */ });
+  }
+  function startEl(el, it) {
+    var p = el.play();
+    if (p && p.catch) p.catch(function (e) { if (e.name !== 'AbortError') showError('Lecture audio', e); });
+    highlight(it); playStatus(it.info || ''); updateMedia(); renderMini();
+    preloadNext();
+  }
   function playCurrent() {
     if (!P.playing) return;
+    var it = P.plan[P.idx], myPlan = P.plan, myIdx = P.idx;
+    P.paused = false;
+    if (P.pre.idx === P.idx && P.pre.url && P.pre.plan === P.plan) { // déjà préchargé dans l'autre lecteur : on bascule
+      P.els[P.cur].pause(); P.cur = 1 - P.cur; P.pre = { idx: -1, url: null };
+      startEl(P.els[P.cur], it); return;
+    }
+    P.pre = { idx: -1, url: null };
+    playStatus('Chargement…'); renderMini();
+    blobUrlFor(it).then(function (u) {
+      if (P.plan !== myPlan || P.idx !== myIdx || !P.playing) return;
+      var el = P.els[P.cur]; el.src = u; startEl(el, it);
+    }).catch(function (e) { showError('Audio', e); stopAudio(); });
+  }
+  function onEnded() {
     var it = P.plan[P.idx];
-    P.el.src = Q.audioUrl(S().reciter, P.s, it.a);
-    P.el.play().catch(function (e) { if (e.name !== 'AbortError') showError('Lecture audio', e); });
-    highlight(it.a); playStatus(it.info || '');
+    if (P.onVerseEnd && it) P.onVerseEnd(it.s, it.a);
+    if (P.idx + 1 >= P.plan.length) {
+      if (P.loop && P.plan.length) { P.idx = 0; P.pre = { idx: -1, url: null }; playCurrent(); return; }
+      stopAudio(); playStatus('Terminé ✓'); return;
+    }
+    P.idx++;
+    if (P.pause > 0) { clearTimeout(P.timer); P.timer = setTimeout(playCurrent, P.pause * 1000); }
+    else playCurrent();
   }
   function playPlan(s, plan, opts) {
     stopAudio();
     if (!plan.length) return;
-    P.s = s; P.plan = plan; P.idx = 0; P.pause = (opts && opts.pause) || 0;
-    P.onVerseEnd = (opts && opts.onVerseEnd) || null; P.playing = true;
+    plan.forEach(function (it) { if (!it.s) it.s = s; });
+    P.plan = plan; P.idx = 0; P.pause = (opts && opts.pause) || 0; P.loop = !!(opts && opts.loop);
+    P.onVerseEnd = (opts && opts.onVerseEnd) || null; P.playing = true; P.title = (opts && opts.title) || ''; P.tag = (opts && opts.tag) || '';
     playCurrent(); updatePlayBtn();
   }
   function stopAudio() {
-    P.playing = false; clearTimeout(P.timer); try { P.el.pause(); } catch (e) {}
-    P.plan = []; P.onVerseEnd = null; highlight(null); updatePlayBtn(); playStatus('');
+    P.playing = false; P.paused = false; clearTimeout(P.timer);
+    P.els.forEach(function (el) { try { el.pause(); } catch (e) {} });
+    P.plan = []; P.onVerseEnd = null; P.pre = { idx: -1, url: null };
+    highlight(null); updatePlayBtn(); playStatus(''); renderMini();
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = 'none';
+  }
+  function togglePause() {
+    if (!P.playing) return;
+    var el = P.els[P.cur];
+    if (P.paused) { P.paused = false; el.play(); } else { P.paused = true; el.pause(); clearTimeout(P.timer); }
+    renderMini(); updateMedia();
+  }
+  function jump(d) {
+    if (!P.playing) return;
+    var n = P.idx + d;
+    if (n < 0 || n >= P.plan.length) return;
+    // en mode répétition, on saute au prochain verset différent
+    var a0 = P.plan[P.idx].a;
+    while (n > 0 && n < P.plan.length - 1 && P.plan[n].a === a0) n += d;
+    P.els[P.cur].pause(); P.idx = n; P.pre = { idx: -1, url: null }; playCurrent();
   }
   function playStatus(t) { var el = document.getElementById('repStatus'); if (el) el.textContent = t; }
-  function highlight(a) {
+  function highlight(it) {
     document.querySelectorAll('.verse.playing').forEach(function (v) { v.classList.remove('playing'); });
-    if (a == null) return;
-    var v = document.getElementById('v' + a);
+    if (!it || !A.view || (A.view !== 'surah:' + it.s && A.view !== 'read:' + it.s)) return;
+    var v = document.getElementById('v' + it.a);
     if (v) { v.classList.add('playing'); v.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   }
+  function syncHighlight() { if (P.playing) highlight(P.plan[P.idx]); }
   function updatePlayBtn() {
     var b = document.getElementById('playAll');
-    if (b) b.innerHTML = (P.playing ? ic('stop', 16) + ' Stop' : ic('play', 16) + ' ' + (b.dataset.label || 'Écouter'));
+    if (b) b.innerHTML = (isMine(b) ? ic('stop', 16) + ' Stop' : ic('play', 16) + ' ' + (b.dataset.label || 'Écouter'));
     var r = document.getElementById('pGo');
-    if (r) r.innerHTML = (P.playing ? ic('stop', 16) + ' Arrêter' : ic('review', 16) + ' Lancer la répétition');
+    if (r) r.innerHTML = (isMine(r) ? ic('stop', 16) + ' Arrêter' : ic('review', 16) + ' Lancer la répétition');
+  }
+  function isMine(btn) { return P.playing && btn && P.tag === btn.dataset.tag; }
+  function tagged(btn, start) { // bouton : arrête sa propre lecture, sinon lance la sienne (même si autre chose joue)
+    if (isMine(btn)) stopAudio(); else start();
   }
   function simplePlan(from, to) { var out = []; for (var a = from; a <= to; a++) out.push({ a: a, info: 'Verset ' + a }); return out; }
   function repeatPlan(from, to, each, all) {
@@ -415,8 +494,146 @@
       out.push({ a: a, info: (all > 1 ? 'Tour ' + r + '/' + all + ' · ' : '') + 'verset ' + a + (each > 1 ? ' · ' + k + '/' + each : '') });
     return out;
   }
-  function changeReciter(id) { S().reciter = id; Store.save(); if (P.playing) playCurrent(); }
+  function changeReciter(id) {
+    S().reciter = id; Store.save();
+    if (P.playing) { P.plan.forEach(function (it) { delete it.rec; }); P.els[P.cur].pause(); P.pre = { idx: -1, url: null }; playCurrent(); }
+  }
   function reciterName(id) { var r = Q.RECITERS.filter(function (x) { return x.id === id; })[0]; return r ? r.name : id; }
+
+  // Mini-lecteur fixe (reste visible quand on change de page) + contrôles écran verrouillé
+  var mini = document.createElement('div'); mini.id = 'mini'; mini.hidden = true; document.body.appendChild(mini);
+  mini.addEventListener('click', safe('Lecteur', function (e) {
+    var b = e.target.closest('[data-m]'); if (!b) return;
+    var m = b.dataset.m;
+    if (m === 'pp') togglePause(); else if (m === 'prev') jump(-1); else if (m === 'next') jump(1); else if (m === 'stop') stopAudio();
+    else if (m === 'open' && P.playing) { var it = P.plan[P.idx]; location.hash = '#/read/' + it.s + '/' + it.a; }
+  }));
+  function renderMini() {
+    var on = P.playing && Store.data;
+    mini.hidden = !on; document.body.classList.toggle('has-mini', !!on);
+    if (!on) return;
+    var it = P.plan[P.idx];
+    mini.innerHTML = '<div class="in"><button class="mtitle" data-m="open" aria-label="Ouvrir le texte"><b>' + esc(Q.surahName(it.s)) + ' · verset ' + it.a + '</b>' +
+      '<span>' + esc(reciterName(itemRec(it))) + (P.plan.length > 1 ? ' · ' + (P.idx + 1) + '/' + P.plan.length : '') + '</span></button>' +
+      '<button class="iconbtn sm" data-m="prev" aria-label="Précédent">' + ic('back', 16) + '</button>' +
+      '<button class="iconbtn" data-m="pp" aria-label="' + (P.paused ? 'Lecture' : 'Pause') + '" style="background:#D9B26F;color:#1A1408;border:0">' + ic(P.paused ? 'play' : 'pause', 18) + '</button>' +
+      '<button class="iconbtn sm" data-m="next" aria-label="Suivant">' + ic('next', 16) + '</button>' +
+      '<button class="iconbtn sm" data-m="stop" aria-label="Arrêter">' + ic('x', 15) + '</button></div>';
+  }
+  function updateMedia() {
+    if (!navigator.mediaSession || !P.playing) return;
+    var it = P.plan[P.idx];
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: Q.surahName(it.s) + ' · verset ' + it.a, artist: reciterName(itemRec(it)),
+        album: P.title || 'Hifz', artwork: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' }] });
+      navigator.mediaSession.playbackState = P.paused ? 'paused' : 'playing';
+    } catch (e) {}
+  }
+  if (navigator.mediaSession) {
+    var ms = navigator.mediaSession, act = function (n, f) { try { ms.setActionHandler(n, f); } catch (e) {} };
+    act('play', function () { if (P.paused) togglePause(); });
+    act('pause', function () { if (!P.paused) togglePause(); });
+    act('previoustrack', function () { jump(-1); });
+    act('nexttrack', function () { jump(1); });
+    act('stop', stopAudio);
+  }
+
+  // ---------- téléchargements hors-ligne ----------
+  function dlList() { try { return JSON.parse(localStorage.getItem('hifz:downloads') || '[]'); } catch (e) { return []; } }
+  function dlSave(l) { localStorage.setItem('hifz:downloads', JSON.stringify(l)); }
+  var DL = { running: false, cancel: false };
+  function downloadRange(s, from, to, rec, onProgress) {
+    if (!window.caches) return Promise.reject(new Error('Ton navigateur ne permet pas le stockage hors-ligne'));
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    DL.running = true; DL.cancel = false;
+    var total = to - from + 1, done = 0, bytes = 0, a = from;
+    return Q.fetchSurah(s).catch(function () {}).then(function () { return caches.open(AUDIO_CACHE); }).then(function (cache) {
+      function next() {
+        if (DL.cancel) throw new Error('Téléchargement annulé');
+        if (a > to) return;
+        var url = Q.audioUrl(rec, s, a); a++;
+        return cache.match(url).then(function (hit) {
+          if (hit) return hit.clone().blob().then(function (b) { bytes += b.size; });
+          return fetch(url).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status + ' sur ' + url);
+            var c = r.clone(); return cache.put(url, r).then(function () { return c.blob(); }).then(function (b) { bytes += b.size; });
+          });
+        }).then(function () { done++; onProgress(done, total, bytes); return next(); });
+      }
+      return next();
+    }).then(function () {
+      DL.running = false;
+      var l = dlList().filter(function (x) { return !(x.s === s && x.from === from && x.to === to && x.rec === rec); });
+      l.unshift({ id: Date.now(), s: s, from: from, to: to, rec: rec, at: today(), bytes: bytes });
+      dlSave(l);
+    }, function (e) { DL.running = false; throw e; });
+  }
+  function deleteDownload(id) {
+    var l = dlList(), item = l.filter(function (x) { return x.id === id; })[0];
+    if (!item) return Promise.resolve();
+    var rest = l.filter(function (x) { return x.id !== id; });
+    var keep = {};
+    rest.forEach(function (x) { for (var a = x.from; a <= x.to; a++) keep[Q.audioUrl(x.rec, x.s, a)] = 1; });
+    return caches.open(AUDIO_CACHE).then(function (cache) {
+      var ps = [];
+      for (var a = item.from; a <= item.to; a++) { var u = Q.audioUrl(item.rec, item.s, a); if (!keep[u]) ps.push(cache.delete(u)); }
+      return Promise.all(ps);
+    }).then(function () { dlSave(rest); });
+  }
+  function fmtMB(b) { return (b / 1048576).toFixed(b > 104857600 ? 0 : 1).replace('.', ',') + ' Mo'; }
+  function viewListen() {
+    var l = dlList(), s0 = A.dlS || 67, len0 = Q.surahLen(s0);
+    var h = '<div class="page"><div class="seg"><button data-go="#/read">Lire</button><button class="on">Écouter hors-ligne</button></div>' +
+      '<div class="card col"><h2>Télécharger pour écouter hors-ligne</h2>' +
+      '<label class="field">Sourate<select id="dlS">' + (function () { var o = ''; for (var s = 1; s <= 114; s++) o += '<option value="' + s + '"' + (s === s0 ? ' selected' : '') + '>' + s + ' · ' + esc(Q.surahName(s)) + ' (' + Q.surahLen(s) + ' v.)</option>'; return o; })() + '</select></label>' +
+      '<div class="row wrap" style="gap:8px"><span class="small muted">Versets</span><input class="mini" type="number" id="dlF" min="1" max="' + len0 + '" value="1"><span class="small muted">à</span><input class="mini" type="number" id="dlT" min="1" max="' + len0 + '" value="' + len0 + '"></div>' +
+      '<label class="field">Récitateur<select id="dlR">' + Q.RECITERS.map(function (x) { return '<option value="' + x.id + '"' + (x.id === S().reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
+      '<button class="btn" id="dlGo">Télécharger</button><div class="bar" id="dlBar" hidden><i style="width:0%"></i></div><div class="muted small" id="dlMsg"></div></div>' +
+      '<div class="row between"><h2>Ma bibliothèque</h2><span class="muted small" id="dlUse"></span></div>';
+    if (!l.length) h += '<div class="empty">Aucun téléchargement pour l\'instant.<br>Une fois téléchargée, une sourate s\'écoute sans internet, écran verrouillé compris.</div>';
+    l.forEach(function (x) {
+      var full = x.from === 1 && x.to === Q.surahLen(x.s);
+      h += '<div class="card row" style="padding:10px 14px"><button class="iconbtn" data-play="' + x.id + '" aria-label="Écouter" style="background:#D9B26F;color:#1A1408;border:0">' + ic('play', 16) + '</button>' +
+        '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">' + esc(Q.surahName(x.s)) + (full ? '' : ' · ' + x.from + '–' + x.to) + '</div>' +
+        '<div class="muted xs">' + esc(reciterName(x.rec)) + ' · ' + (x.to - x.from + 1) + ' versets · ' + fmtMB(x.bytes) + '</div></div>' +
+        '<button class="iconbtn sm" data-loop="' + x.id + '" aria-label="Écouter en boucle">' + ic('review', 15) + '</button>' +
+        '<button class="iconbtn sm" data-del="' + x.id + '" aria-label="Supprimer">' + ic('x', 15) + '</button></div>';
+    });
+    h += '<div class="muted xs">Astuce : ↻ = en boucle. Le mini-lecteur reste en bas quand tu changes de page, et les boutons de l\'écran verrouillé marchent (pause, précédent, suivant).</div></div>';
+    mount(h, 'read');
+    if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(function (e) {
+      var el = document.getElementById('dlUse'); if (el) el.textContent = fmtMB(e.usage || 0) + ' utilisés';
+    }).catch(function () {});
+    bind('[data-go]', 'click', function (el) { location.hash = el.dataset.go; });
+    bind('#dlS', 'change', function (el) {
+      A.dlS = +el.value; var n = Q.surahLen(A.dlS);
+      var f = document.getElementById('dlF'), t = document.getElementById('dlT'); f.max = t.max = n; f.value = 1; t.value = n;
+    });
+    bind('#dlGo', 'click', function (btn) {
+      if (DL.running) { DL.cancel = true; return; }
+      var s = +document.getElementById('dlS').value, n = Q.surahLen(s);
+      var f = Math.max(1, Math.min(n, +document.getElementById('dlF').value || 1)), t = Math.max(1, Math.min(n, +document.getElementById('dlT').value || n));
+      if (f > t) { var z = f; f = t; t = z; }
+      var rec = document.getElementById('dlR').value, bar = document.getElementById('dlBar'), msg = document.getElementById('dlMsg');
+      bar.hidden = false; btn.textContent = 'Annuler';
+      downloadRange(s, f, t, rec, function (d, tot, by) {
+        bar.firstChild.style.width = (d / tot * 100) + '%'; msg.textContent = d + ' / ' + tot + ' versets · ' + fmtMB(by);
+      }).then(function () { toast('Téléchargé : ' + Q.surahName(s)); viewListen(); })
+        .catch(function (e) { btn.textContent = 'Télécharger'; if (e.message === 'Téléchargement annulé') msg.textContent = 'Annulé (les versets déjà téléchargés sont gardés).'; else showError('Téléchargement', e); });
+    });
+    var playDl = function (id, loop) {
+      var x = dlList().filter(function (y) { return y.id === id; })[0]; if (!x) return;
+      var plan = simplePlan(x.from, x.to); plan.forEach(function (it) { it.rec = x.rec; });
+      playPlan(x.s, plan, { loop: loop, onVerseEnd: markRead, title: 'Hifz · ' + Q.surahName(x.s) });
+      toast(loop ? 'Lecture en boucle' : 'Lecture : ' + Q.surahName(x.s));
+    };
+    bind('[data-play]', 'click', function (el) { playDl(+el.dataset.play, false); });
+    bind('[data-loop]', 'click', function (el) { playDl(+el.dataset.loop, true); });
+    bind('[data-del]', 'click', function (el) {
+      if (!confirm('Supprimer ce téléchargement de l\'appareil ?')) return;
+      deleteDownload(+el.dataset.del).then(viewListen).catch(function (e) { showError('Suppression', e); });
+    });
+  }
 
   // ---------- panneau Affichage (partagé lecture + apprentissage) ----------
   function displayPanel() {
@@ -463,14 +680,14 @@
       '<label class="check" style="margin-left:auto"><input type="checkbox" id="tTest"' + (A.testMode ? ' checked' : '') + '>Mode test</label></div>' +
       displayPanel() +
 
-      '<div class="card col" style="gap:10px"><div class="row between"><h2>Répéter</h2><button class="btn sm ghost" id="playAll" data-label="Écouter tout"></button></div>' +
+      '<div class="card col" style="gap:10px"><div class="row between"><h2>Répéter</h2><button class="btn sm ghost" id="playAll" data-label="Écouter tout" data-tag="all:' + s + '"></button></div>' +
       '<div class="row wrap" style="gap:8px"><span class="small muted">Versets</span><input class="mini" type="number" id="pFrom" min="1" max="' + len + '" value="' + pf + '">' +
       '<span class="small muted">à</span><input class="mini" type="number" id="pTo" min="1" max="' + len + '" value="' + pt + '"></div>' +
       '<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">' +
       '<label class="field">Chaque verset<select id="pEach">' + opts([1, 2, 3, 5, 7, 10, 20], S().repEach, function (n) { return '×' + n; }) + '</select></label>' +
       '<label class="field">La portion<select id="pAll">' + opts([1, 2, 3, 5, 10, 20], S().repAll, function (n) { return '×' + n; }) + '</select></label>' +
       '<label class="field">Pause<select id="pPause">' + opts([0, 1, 2, 3, 5], S().repPause, function (n) { return n + ' s'; }) + '</select></label></div>' +
-      '<button class="btn" id="pGo"></button><div class="muted small" id="repStatus" aria-live="polite"></div>' +
+      '<button class="btn" id="pGo" data-tag="rep:' + s + '"></button><div class="muted small" id="repStatus" aria-live="polite"></div>' +
       '<div class="muted xs">Ex. : versets 1 à 5, chaque verset ×3, la portion ×2 → 1,1,1,2,2,2…5,5,5 puis on recommence. Le bouton ' + '↻' + ' d\'un verset répète juste celui-là.</div></div>' +
 
       '<div class="card col" style="gap:10px"><div class="row between"><h2>Mes versets</h2><div class="muted small" id="ssum"></div></div>' +
@@ -502,7 +719,7 @@
     var launchRepeat = function () {
       var rg = readRange();
       S().repEach = +document.getElementById('pEach').value; S().repAll = +document.getElementById('pAll').value; S().repPause = +document.getElementById('pPause').value; Store.save();
-      playPlan(s, repeatPlan(rg[0], rg[1], S().repEach, S().repAll), { pause: S().repPause });
+      playPlan(s, repeatPlan(rg[0], rg[1], S().repEach, S().repAll), { pause: S().repPause, tag: 'rep:' + s });
     };
     var renderVerses = function () {
       if (!VS) return;
@@ -516,6 +733,7 @@
           textBlock(v, A.testMode) + '</div>';
       }).join('');
       document.getElementById('verses').innerHTML = basmala(s) + html + CREDITS;
+      syncHighlight();
     };
     renderChips();
     bindDisplay(renderVerses);
@@ -533,14 +751,14 @@
       A.testMode = el.checked; document.getElementById('spage').classList.toggle('hide-ar', el.checked);
       $app.querySelectorAll('.verse .ar').forEach(function (x) { x.classList.toggle('masked', el.checked); });
     });
-    bind('#playAll', 'click', function () { if (P.playing) stopAudio(); else playPlan(s, simplePlan(A.sel || startA || 1, len)); });
-    bind('#pGo', 'click', function () { if (P.playing) stopAudio(); else launchRepeat(); });
+    bind('#playAll', 'click', function (el) { tagged(el, function () { playPlan(s, simplePlan(A.sel || startA || 1, len), { tag: 'all:' + s }); }); });
+    bind('#pGo', 'click', function (el) { tagged(el, launchRepeat); });
     document.getElementById('verses').addEventListener('click', safe('Verset', function (e) {
       var ar = e.target.closest('.ar.masked'); if (ar) { ar.classList.remove('masked'); return; }
       var b = e.target.closest('[data-act]'); if (!b) return;
       var a = +b.dataset.a, gi = r[0] + a - 1;
       A.sel = a;
-      if (b.dataset.act === 'play1') { if (P.playing && P.plan.length === 1 && P.plan[0].a === a) stopAudio(); else playPlan(s, simplePlan(a, a)); }
+      if (b.dataset.act === 'play1') { if (P.playing && P.tag === 'v:' + s + ':' + a) stopAudio(); else playPlan(s, simplePlan(a, a), { tag: 'v:' + s + ':' + a }); }
       else if (b.dataset.act === 'rep1') { document.getElementById('pFrom').value = a; document.getElementById('pTo').value = a; launchRepeat(); }
       else if (b.dataset.act === 'cycle') { var nv = A.arr[gi] === 0 ? 1 : A.arr[gi] === 1 ? 2 : 0; setStatus([gi], nv); renderChips(); }
       else if (b.dataset.act === 'weak') {
@@ -599,7 +817,7 @@
     for (var i = 0; i < 7; i++) { var x = L[addDays(t, -i)]; if (x) week += x.rd || 0; }
     Object.keys(rd.counts).forEach(function (s) { rd.counts[s].forEach(function (n) { total += n; }); });
     var kp = k.total / Q.N * 100;
-    var h = '<div class="page"><h1>Lire le Coran</h1>';
+    var h = '<div class="page"><div class="seg"><button class="on">Lire</button><button data-go="#/listen">Écouter hors-ligne</button></div><h1>Lire le Coran</h1>';
     if (rd.last) {
       h += '<a class="card link alt" href="#/read/' + rd.last.s + '/' + rd.last.a + '"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('book', 22, '#D9B26F') + '</div>' +
         '<div style="flex:1"><div class="muted small">Reprendre là où tu t\'es arrêté · ' + esc(fmtDate(rd.last.at)) + '</div><div style="font-weight:600;margin-top:2px">' + esc(Q.surahName(rd.last.s)) + ' · verset ' + rd.last.a + '</div></div>' +
@@ -624,6 +842,7 @@
     }
     h += '</div></div>';
     mount(h, 'read');
+    bind('[data-go]', 'click', function (el) { location.hash = el.dataset.go; });
     bind('#kReset', 'click', function () {
       if (!confirm('Recommencer une nouvelle khatma à zéro ? (le nombre de lectures par verset est conservé)')) return;
       var kk = RD().khatma; kk.done = {}; kk.total = 0; kk.start = today(); Store.save(); viewReadHome();
@@ -644,7 +863,7 @@
       '<div class="row"><a href="#/read" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a>' +
       '<div style="flex:1;min-width:0"><div style="font-size:19px;font-weight:700">' + s + ' · ' + esc(Q.surahName(s)) + '</div><div class="muted small">' + len + ' versets · lecture</div></div>' +
       '<div class="ar-name" style="font-size:28px">' + esc(Q.surahAr(s)) + '</div></div>' +
-      '<div class="row wrap"><button class="btn sm" id="playAll" data-label="Écouter d\'ici"></button>' +
+      '<div class="row wrap"><button class="btn sm" id="playAll" data-label="Écouter d\'ici" data-tag="read:' + s + '"></button>' +
       '<a class="btn sm ghost" href="#/s/' + s + '/' + startA + '">' + ic('plus', 16) + ' Apprendre</a><span class="muted small" id="repStatus" style="margin-left:auto"></span></div>' +
       displayPanel() +
       '<div id="verses" class="col"><div class="empty">Chargement du texte…</div></div>' +
@@ -680,16 +899,14 @@
         clearTimeout(A.lastTimer); A.lastTimer = setTimeout(saveLast, 1200);
       }, { threshold: [0, 0.3, 0.6, 1] });
       document.querySelectorAll('#verses .verse').forEach(function (el) { A.io.observe(el); });
+      syncHighlight();
     };
     bindDisplay(renderVerses);
-    bind('#playAll', 'click', function () {
-      if (P.playing) { stopAudio(); return; }
-      playPlan(s, simplePlan(current(), len), { onVerseEnd: markRead });
-    });
+    bind('#playAll', 'click', function (el) { tagged(el, function () { playPlan(s, simplePlan(current(), len), { onVerseEnd: markRead, tag: 'read:' + s, title: 'Hifz · ' + Q.surahName(s) }); }); });
     document.getElementById('verses').addEventListener('click', safe('Verset', function (e) {
       var b = e.target.closest('[data-act="play1"]'); if (!b) return;
       var a = +b.dataset.a;
-      if (P.playing && P.plan.length === 1 && P.plan[0].a === a) stopAudio(); else playPlan(s, simplePlan(a, a), { onVerseEnd: markRead });
+      if (P.playing && P.tag === 'v:' + s + ':' + a) stopAudio(); else playPlan(s, simplePlan(a, a), { onVerseEnd: markRead, tag: 'v:' + s + ':' + a });
     }));
     Q.fetchSurah(s).then(function (vs) {
       if (A.view !== 'read:' + s) return;
@@ -818,7 +1035,7 @@
       '<div class="card col"><h2>Activité</h2>' + heatmap() + '</div>' +
       '<div class="card col"><h2>Données</h2><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label>' +
       '<button class="btn sm ghost" id="pReset" style="color:#E8A08F">Tout remettre à zéro</button></div></div>' +
-      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 3 (onglet Lire)</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
+      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 4 (écoute + hors-ligne)</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
       '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
       (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
     mount(h, 'user');
@@ -857,7 +1074,7 @@
 
   // ---------- routeur ----------
   function route() {
-    if (!Store.data) { A.view = 'auth'; viewAuth(); return; }
+    if (!Store.data) { stopAudio(); A.view = 'auth'; viewAuth(); return; }
     if (!A.arr) rebuildArr();
     var parts = (location.hash || '#/home').slice(2).split('/');
     var v = parts[0] || 'home';
@@ -869,6 +1086,7 @@
         if (parts[1]) { A.view = 'read:' + (+parts[1]); viewReader(+parts[1], +parts[2] || 1); }
         else { A.view = 'read'; viewReadHome(); }
       }
+      else if (v === 'listen') { A.view = 'listen'; viewListen(); }
       else if (v === 'map') { A.view = 'map'; viewMap(); }
       else if (v === 'goal') { A.view = 'goal'; viewGoal(); }
       else if (v === 'review') { A.view = 'review'; viewReview(); }
@@ -877,5 +1095,8 @@
     } catch (e) { showError('Affichage de « ' + v + ' »', e); }
   }
   window.addEventListener('hashchange', route);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(function (e) { showError('Mode hors-ligne (service worker)', e); });
+  }
   Store.init(function () { A.arr = null; route(); });
 })();
