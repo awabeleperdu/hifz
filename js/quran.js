@@ -1,0 +1,148 @@
+// Calculs sur le Coran : index de versets, juz, hizb, pages, statistiques, texte et audio.
+(function () {
+  var D = window.QDATA;
+  var N = 6236;
+  var cum = [0]; // cum[s-1] = nb de versets avant la sourate s
+  D.surahs.forEach(function (s) { cum.push(cum[cum.length - 1] + s[3]); });
+
+  function g(s, a) { return cum[s - 1] + a; }            // (sourate, verset) -> index global 1..6236
+  function sa(gi) {                                        // index global -> [sourate, verset]
+    var lo = 1, hi = 114;
+    while (lo < hi) { var m = (lo + hi + 1) >> 1; if (cum[m - 1] < gi) lo = m; else hi = m - 1; }
+    return [lo, gi - cum[lo - 1]];
+  }
+  function bucket(arr, gi) {                               // n° (1-based) du segment contenant gi
+    var lo = 0, hi = arr.length - 1;
+    while (lo < hi) { var m = (lo + hi + 1) >> 1; if (arr[m] <= gi) lo = m; else hi = m - 1; }
+    return lo + 1;
+  }
+  function segRange(arr, n) { return [arr[n - 1], n < arr.length ? arr[n] - 1 : N]; }
+
+  var Q = {
+    N: N, D: D, cum: cum, g: g, sa: sa,
+    surahName: function (s) { return D.surahs[s - 1][1]; },
+    surahAr: function (s) { return D.surahs[s - 1][0]; },
+    surahLen: function (s) { return D.surahs[s - 1][3]; },
+    pageOf: function (gi) { return bucket(D.pages, gi); },
+    juzOf: function (gi) { return bucket(D.juz, gi); },
+    hizbOf: function (gi) { return Math.ceil(bucket(D.hq, gi) / 4); },
+    juzRange: function (j) { return segRange(D.juz, j); },
+    pageRange: function (p) { return segRange(D.pages, p); },
+    hizbRange: function (h) { return [D.hq[(h - 1) * 4], h < 60 ? D.hq[h * 4] - 1 : N]; },
+    surahRange: function (s) { return [cum[s - 1] + 1, cum[s]]; },
+
+    // progression : objet { "68": "2221110000…" } -> tableau d'états (0 rien, 1 en cours, 2 mémorisé)
+    toArray: function (progress) {
+      var arr = new Uint8Array(N + 1);
+      Object.keys(progress || {}).forEach(function (k) {
+        var s = +k, str = progress[k] || '', base = cum[s - 1];
+        if (!s || s > 114) return;
+        for (var i = 0; i < str.length && i < D.surahs[s - 1][3]; i++) arr[base + i + 1] = +str[i] || 0;
+      });
+      return arr;
+    },
+    fromArray: function (arr) {
+      var out = {};
+      for (var s = 1; s <= 114; s++) {
+        var base = cum[s - 1], len = D.surahs[s - 1][3], str = '', any = false;
+        for (var i = 1; i <= len; i++) { var v = arr[base + i]; str += v; if (v) any = true; }
+        if (any) out[s] = str.replace(/0+$/, '');
+      }
+      return out;
+    },
+    count: function (arr, a, b, val) { var n = 0; for (var i = a; i <= b; i++) if (arr[i] === val) n++; return n; },
+
+    stats: function (arr) {
+      var mem = 0, cours = 0;
+      for (var i = 1; i <= N; i++) { if (arr[i] === 2) mem++; else if (arr[i] === 1) cours++; }
+      var pages = 0;
+      for (var p = 1; p <= 604; p++) {
+        var r = Q.pageRange(p); pages += Q.count(arr, r[0], r[1], 2) / (r[1] - r[0] + 1);
+      }
+      var surahsDone = 0;
+      for (var s = 1; s <= 114; s++) { var sr = Q.surahRange(s); if (Q.count(arr, sr[0], sr[1], 2) === sr[1] - sr[0] + 1) surahsDone++; }
+      var juzDone = 0, hizbDone = 0;
+      for (var j = 1; j <= 30; j++) { var jr = Q.juzRange(j); if (Q.count(arr, jr[0], jr[1], 2) === jr[1] - jr[0] + 1) juzDone++; }
+      for (var h = 1; h <= 60; h++) { var hr = Q.hizbRange(h); if (Q.count(arr, hr[0], hr[1], 2) === hr[1] - hr[0] + 1) hizbDone++; }
+      return { mem: mem, cours: cours, pages: pages, pctPages: pages / 604 * 100, pctVerses: mem / N * 100,
+        surahsDone: surahsDone, juzDone: juzDone, hizbDone: hizbDone };
+    },
+    rangePct: function (arr, r) {
+      var tot = r[1] - r[0] + 1;
+      return { mem: Q.count(arr, r[0], r[1], 2), cours: Q.count(arr, r[0], r[1], 1), tot: tot };
+    },
+    surahsInRange: function (r) {
+      var a = sa(r[0])[0], b = sa(r[1])[0], out = [];
+      for (var s = a; s <= b; s++) out.push(s);
+      return out;
+    },
+
+    // Récitateurs (audio verset par verset, everyayah.com)
+    RECITERS: [
+      { id: 'MaherAlMuaiqly128kbps', name: 'Maher Al-Muaiqly' },
+      { id: 'Nasser_Alqatami_128kbps', name: 'Nasser Al-Qatami' },
+      { id: 'Alafasy_128kbps', name: 'Mishary Alafasy' },
+      { id: 'Yasser_Ad-Dussary_128kbps', name: 'Yasser Ad-Dossari' },
+      { id: 'Abdurrahmaan_As-Sudais_192kbps', name: 'Abderrahman As-Soudais' },
+      { id: 'Saood_ash-Shuraym_128kbps', name: 'Saoud Ash-Shuraym' },
+      { id: 'Ghamadi_40kbps', name: 'Saad Al-Ghamdi' },
+      { id: 'Abu_Bakr_Ash-Shaatree_128kbps', name: 'Abou Bakr Ash-Shatri' },
+      { id: 'Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net', name: 'Ahmed Al-Ajmi' },
+      { id: 'Hani_Rifai_192kbps', name: 'Hani Ar-Rifai' },
+      { id: 'Khaalid_Abdullaah_al-Qahtaanee_192kbps', name: 'Khalid Al-Qahtani' },
+      { id: 'Fares_Abbad_64kbps', name: 'Fares Abbad' },
+      { id: 'Abdul_Basit_Murattal_192kbps', name: 'Abdul Basit (murattal)' },
+      { id: 'Minshawy_Murattal_128kbps', name: 'Al-Minshawi (murattal)' },
+      { id: 'Husary_128kbps', name: 'Al-Husary' },
+      { id: 'Husary_Muallim_128kbps', name: 'Al-Husary (mode enseignement)' },
+      { id: 'Muhammad_Ayyoub_128kbps', name: 'Muhammad Ayyoub' },
+      { id: 'Abdullah_Basfar_192kbps', name: 'Abdullah Basfar' }
+    ],
+    // phonétique « à la française » à partir de la translittération anglaise (oo→ou, ee→î, aa→â, u→ou, sh→ch, j→dj)
+    frTranslit: function (t) {
+      var cap = function (m, r) { return m[0] === m[0].toUpperCase() && m[0] !== m[0].toLowerCase() ? r.charAt(0).toUpperCase() + r.slice(1) : r; };
+      return t
+        .replace(/oo+/gi, function (m) { return cap(m, '\u0001'); })
+        .replace(/u/g, 'ou').replace(/U/g, 'Ou')
+        .replace(/\u0001/g, 'ou').replace(/\u0001/gi, 'Ou')
+        .replace(/ee+/gi, function (m) { return cap(m, 'î'); })
+        .replace(/aa+/gi, function (m) { return cap(m, 'â'); })
+        .replace(/sh/gi, function (m) { return cap(m, 'ch'); })
+        .replace(/j/gi, function (m) { return cap(m, 'dj'); });
+    },
+    audioUrl: function (folder, s, a) {
+      var p = function (n) { return ('00' + n).slice(-3); };
+      return 'https://everyayah.com/data/' + folder + '/' + p(s) + p(a) + '.mp3';
+    },
+
+    // Texte : arabe (uthmani), traduction Hamidullah (celle de Mawaqit), phonétique
+    fetchSurah: function (s) {
+      var key = 'qtext3:' + s;
+      try { var c = localStorage.getItem(key); if (c) return Promise.resolve(JSON.parse(c)); } catch (e) {}
+      var url = 'https://api.alquran.cloud/v1/surah/' + s + '/editions/quran-uthmani,fr.hamidullah,en.transliteration';
+      return fetch(url).then(function (r) {
+        if (!r.ok) throw new Error('Texte de la sourate ' + s + ' indisponible (HTTP ' + r.status + ')');
+        return r.json();
+      }).then(function (j) {
+        var ed = j.data;
+        var ar = ed[0].ayahs, fr = ed[1].ayahs, tr = ed[2].ayahs;
+        var out = ar.map(function (x, i) {
+          var t = x.text;
+          // le 1er verset (sauf Al-Fatiha et At-Tawba) commence par la basmala dans ce texte : on la sépare
+          if (i === 0 && s !== 1 && s !== 9) {
+            var parts = t.split(' ');
+            if (parts.length > 4 && /^بِسْمِ/.test(parts[0])) t = parts.slice(4).join(' ');
+          }
+          return { a: x.numberInSurah, ar: t, fr: fr[i].text, tr: tr[i].text, page: x.page };
+        });
+        try { localStorage.setItem(key, JSON.stringify(out)); }
+        catch (e) { // stockage plein : on vide le cache des textes et on réessaie
+          Object.keys(localStorage).forEach(function (k) { if (k.indexOf('qtext3:') === 0) localStorage.removeItem(k); });
+          try { localStorage.setItem(key, JSON.stringify(out)); } catch (e2) {}
+        }
+        return out;
+      });
+    }
+  };
+  window.Q = Q;
+})();

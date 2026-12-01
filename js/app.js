@@ -1,0 +1,672 @@
+// Interface de l'appli Hifz : routes, écrans, lecteur audio, objectifs, révisions.
+(function () {
+  'use strict';
+  var $app = document.getElementById('app');
+  var A = { arr: null, view: '', mapMode: 'juz', mapSel: null, brush: 2, testMode: false, surahCache: {}, authMode: 'login' };
+
+  // ---------- utilitaires ----------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function dstr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function today() { return dstr(new Date()); }
+  function addDays(s, n) { var d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return dstr(d); }
+  function parseD(s) { return new Date(s + 'T12:00:00'); }
+  function wdIdx(s) { return (parseD(s).getDay() + 6) % 7; } // 0 = lundi
+  function fmtDate(s, opt) { return parseD(s).toLocaleDateString('fr-FR', opt || { weekday: 'short', day: 'numeric', month: 'short' }); }
+  function pct(x) { return (Math.round(x * 10) / 10).toString().replace('.', ','); }
+  function D() { return Store.data; }
+  function S() { return Store.data.settings; }
+  function toast(msg) {
+    var t = document.getElementById('toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, 2200);
+  }
+  function safe(where, fn) { return function () { try { return fn.apply(this, arguments); } catch (e) { showError(where, e); } }; }
+  var ICON = {
+    home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    map: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    goal: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    review: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="m15 6-6 6 6 6"/>', next: '<path d="m9 6 6 6-6 6"/>',
+    play: '<path d="M7 4v16l13-8z" fill="currentColor"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+    flame: '<path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/>',
+    flag: '<path d="M5 21V4h11l-2 4 2 4H5"/>', check: '<path d="m5 12 5 5L20 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
+  };
+  function ic(n, size, color) {
+    return '<svg width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="' + (color || 'currentColor') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[n] + '</svg>';
+  }
+
+  // ---------- progression ----------
+  function rebuildArr() { A.arr = Q.toArray(D().progress); }
+  function logAdd(key, n) {
+    var t = today(); var L = D().log[t] || (D().log[t] = { l: 0, r: 0 }); L[key] = (L[key] || 0) + n;
+  }
+  function firstFreeDue(counts, max) {
+    var d = addDays(today(), 1);
+    for (var i = 0; i < 400; i++) { if ((counts[d] || 0) < max) return d; d = addDays(d, 1); }
+    return d;
+  }
+  // Change l'état d'une liste de versets (index globaux) et tient à jour révisions + journal
+  function setStatus(list, val, opts) {
+    var arr = A.arr, d = D(), learned = 0, touched = {}, t = today();
+    var counts = {}; Object.keys(d.reviews).forEach(function (p) { var due = d.reviews[p].due; counts[due] = (counts[due] || 0) + 1; });
+    list.forEach(function (gi) {
+      var old = arr[gi]; if (old === val) return;
+      arr[gi] = val; touched[Q.pageOf(gi)] = 1;
+      if (val === 2) learned++;
+    });
+    Object.keys(touched).forEach(function (p) {
+      var r = Q.pageRange(+p), has = Q.count(arr, r[0], r[1], 2) > 0;
+      if (has) {
+        if (val === 2) d.learnedAt[p] = t;
+        if (!d.reviews[p]) {
+          var due = firstFreeDue(counts, Math.max(1, S().maxReview));
+          counts[due] = (counts[due] || 0) + 1;
+          d.reviews[p] = { due: due, interval: 1, last: null };
+        } else if (val === 2) { d.reviews[p].interval = 1; }
+      } else { delete d.reviews[p]; delete d.learnedAt[p]; }
+    });
+    d.progress = Q.fromArray(arr);
+    // une grosse plage d'un coup = ce que tu connaissais déjà : pas compté comme « appris aujourd'hui »
+    if (learned && (list.length <= 20 || opts && opts.log)) logAdd('l', learned);
+    Store.save();
+  }
+
+  // ---------- objectif / programme ----------
+  function goalTarget(goal) { // liste ordonnée des index globaux visés
+    var surahs = [];
+    if (goal.type === 'juz') {
+      var set = {};
+      goal.juz.forEach(function (j) { Q.surahsInRange(Q.juzRange(j)).forEach(function (s) { set[s] = 1; }); });
+      var ranges = goal.juz.map(Q.juzRange);
+      var inJuz = function (gi) { return ranges.some(function (r) { return gi >= r[0] && gi <= r[1]; }); };
+      surahs = Object.keys(set).map(Number).sort(function (a, b) { return a - b; });
+      if (goal.order === 'end') surahs.reverse();
+      var out = [];
+      surahs.forEach(function (s) { var r = Q.surahRange(s); for (var i = r[0]; i <= r[1]; i++) if (inJuz(i)) out.push(i); });
+      return out;
+    }
+    if (goal.type === 'surahs') { var a = Math.min(goal.from, goal.to), b = Math.max(goal.from, goal.to); for (var s = a; s <= b; s++) surahs.push(s); }
+    else { for (var s2 = 1; s2 <= 114; s2++) surahs.push(s2); }
+    if (goal.order === 'end') surahs.reverse();
+    var res = [];
+    surahs.forEach(function (s) { var r = Q.surahRange(s); for (var i = r[0]; i <= r[1]; i++) res.push(i); });
+    return res;
+  }
+  function sessionsBetween(from, to, days) {
+    var n = 0, d = from;
+    for (var i = 0; i < 3000 && d <= to; i++) { if (days[wdIdx(d)]) n++; d = addDays(d, 1); }
+    return n;
+  }
+  function goalInfo(goal) {
+    var target = goalTarget(goal), arr = A.arr;
+    var remaining = target.filter(function (gi) { return arr[gi] !== 2; });
+    var info = { total: target.length, remainingList: remaining, remaining: remaining.length, done: target.length - remaining.length };
+    if (goal.type === 'free') { info.per = Math.max(1, goal.perDay || 3); info.sessions = Math.ceil(info.remaining / info.per); }
+    else {
+      info.sessions = Math.max(1, sessionsBetween(today(), goal.deadline, goal.days));
+      info.per = Math.max(1, Math.ceil(info.remaining / info.sessions));
+      info.late = goal.deadline < today();
+    }
+    return info;
+  }
+  function labelRange(list) { // [gi...] -> "Al-Qalam 29 – 31 · Al-Haqqa 1"
+    var parts = [], cur = null;
+    list.forEach(function (gi) {
+      var x = Q.sa(gi);
+      if (cur && cur.s === x[0] && x[1] === cur.b + 1) cur.b = x[1];
+      else { cur = { s: x[0], a: x[1], b: x[1] }; parts.push(cur); }
+    });
+    return parts.map(function (p) { return Q.surahName(p.s) + ' ' + p.a + (p.b > p.a ? ' – ' + p.b : ''); }).join(' · ');
+  }
+  // portion du jour, figée pour la journée
+  function todayPortion() {
+    var g = D().goal; if (!g) return null;
+    var t = today();
+    if (g.type !== 'free' && !g.days[wdIdx(t)]) return { rest: true };
+    if (!g.today || g.today.date !== t) {
+      var info = goalInfo(g);
+      g.today = { date: t, list: info.remainingList.slice(0, info.per) };
+      Store.save();
+    }
+    var list = g.today.list, done = list.filter(function (gi) { return A.arr[gi] === 2; }).length;
+    return { list: list, done: done, finished: list.length > 0 && done === list.length, empty: list.length === 0 };
+  }
+  function nextSessions(goal, n) {
+    var info = goalInfo(goal), q = info.remainingList, out = [], d = today(), k = 0;
+    for (var i = 0; i < 60 && out.length < n && k < q.length; i++) {
+      if (goal.type === 'free' || goal.days[wdIdx(d)]) { var part = q.slice(k, k + info.per); k += info.per; out.push({ date: d, label: labelRange(part) }); }
+      d = addDays(d, 1);
+    }
+    return out;
+  }
+
+  // ---------- révisions ----------
+  function pageLabel(p) {
+    var r = Q.pageRange(p), list = [];
+    for (var i = r[0]; i <= r[1]; i++) if (A.arr[i] === 2) list.push(i);
+    return labelRange(list);
+  }
+  function dueReviews() {
+    var t = today(), rv = D().reviews;
+    var due = Object.keys(rv).filter(function (p) { return rv[p].due <= t; });
+    due.sort(function (a, b) { return rv[a].due < rv[b].due ? -1 : rv[a].due > rv[b].due ? 1 : rv[a].interval - rv[b].interval; });
+    var doneToday = Object.keys(rv).filter(function (p) { return rv[p].last === t; });
+    return { list: due.slice(0, Math.max(1, S().maxReview)), totalDue: due.length, doneToday: doneToday };
+  }
+  function kindOf(rv) { return rv.interval < 7 ? 'Récent' : rv.interval < 30 ? 'À consolider' : 'Ancien'; }
+  function rate(p, q) {
+    var r = D().reviews[p]; if (!r) return;
+    if (q === 3) r.interval = Math.min(60, Math.max(2, Math.round(r.interval * 2.3)));
+    else if (q === 2) r.interval = Math.min(60, Math.max(1, Math.round(r.interval * 1.3)));
+    else r.interval = 1;
+    r.last = today(); r.due = addDays(today(), r.interval);
+    logAdd('r', 1); Store.save();
+  }
+  function streak() {
+    var L = D().log, d = today(), n = 0;
+    var act = function (x) { return L[x] && ((L[x].l || 0) + (L[x].r || 0)) > 0; };
+    if (!act(d)) d = addDays(d, -1);
+    while (act(d) && n < 3650) { n++; d = addDays(d, -1); }
+    return n;
+  }
+
+  // ---------- rendu général ----------
+  function nav(on) {
+    var items = [['home', '#/home', 'Accueil'], ['map', '#/map', 'Carte'], ['goal', '#/goal', 'Programme'], ['review', '#/review', 'Révision'], ['user', '#/profile', 'Profil']];
+    return '<nav class="tabs"><div class="in">' + items.map(function (it) {
+      return '<a href="' + it[1] + '" class="' + (on === it[0] ? 'on' : '') + '">' + ic(it[0]) + it[2] + '</a>';
+    }).join('') + '</div></nav>';
+  }
+  function mount(html, on) {
+    stopAudio();
+    $app.innerHTML = html + (on ? nav(on) : '');
+    window.scrollTo(0, 0);
+  }
+  function bind(sel, ev, fn) { $app.querySelectorAll(sel).forEach(function (el) { el.addEventListener(ev, safe('Action', function (e) { fn(el, e); })); }); }
+
+  // ---------- écran connexion ----------
+  function viewAuth() {
+    var signup = A.authMode === 'signup';
+    mount('<div class="page" style="padding-top:48px;gap:22px">' +
+      '<div class="col logo" style="align-items:center;gap:10px">' +
+      '<svg width="68" height="68" viewBox="0 0 72 72" aria-hidden="true"><rect x="10" y="10" width="52" height="52" rx="6" fill="none" stroke="#D9B26F" stroke-width="2"/><rect x="10" y="10" width="52" height="52" rx="6" fill="none" stroke="#D9B26F" stroke-width="2" transform="rotate(45 36 36)"/><circle cx="36" cy="36" r="9" fill="#D9B26F"/></svg>' +
+      '<div class="ar-name" style="font-size:30px;line-height:1">حفظ</div><h1>Hifz</h1>' +
+      '<div class="muted" style="font-size:14px;text-align:center">Suis ta mémorisation du Coran, verset par verset.</div></div>' +
+      '<form id="authf" class="col" style="gap:12px">' +
+      (signup ? '<label class="field">Prénom<input type="text" id="aname" autocomplete="given-name"></label>' : '') +
+      '<label class="field">E-mail<input type="email" id="aemail" autocomplete="email" required></label>' +
+      '<label class="field">Mot de passe<input type="password" id="apw" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" required minlength="6"></label>' +
+      '<div class="row between"><label class="check"><input type="checkbox" id="arem" checked>Se souvenir de moi</label>' +
+      (signup ? '' : '<a href="#" id="forgot" class="small">Mot de passe oublié ?</a>') + '</div>' +
+      '<button class="btn block" type="submit">' + (signup ? 'Créer mon compte' : 'Se connecter') + '</button></form>' +
+      '<div class="row muted small"><hr class="sep" style="flex:1">ou<hr class="sep" style="flex:1"></div>' +
+      '<button class="btn ghost block" id="google" type="button">Continuer avec Google</button>' +
+      '<div class="muted" style="text-align:center;font-size:14px;margin-top:auto">' +
+      (signup ? 'Déjà un compte ? <a href="#" id="swap">Se connecter</a>' : 'Pas encore de compte ? <a href="#" id="swap">Créer un compte</a>') + '</div></div>');
+    var errMsg = function (e) {
+      var m = { 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.',
+        'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/email-already-in-use': 'Cet e-mail a déjà un compte.',
+        'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/invalid-email': 'E-mail invalide.',
+        'auth/operation-not-allowed': 'Cette méthode de connexion n\'est pas activée dans la console Firebase (Authentication › Sign-in method).',
+        'auth/unauthorized-domain': 'Ce domaine n\'est pas autorisé : ajoute-le dans Firebase › Authentication › Paramètres › Domaines autorisés.' }[e.code];
+      showError('Connexion', m ? { message: m + ' (' + e.code + ')' } : e);
+    };
+    bind('#authf', 'submit', function (el, e) {
+      e.preventDefault();
+      var em = document.getElementById('aemail').value.trim(), pw = document.getElementById('apw').value;
+      var p = signup ? Store.signUp(em, pw, (document.getElementById('aname').value || '').trim())
+        : Store.signIn(em, pw, document.getElementById('arem').checked);
+      p.catch(errMsg);
+    });
+    bind('#google', 'click', function () { Store.google().catch(errMsg); });
+    bind('#swap', 'click', function (el, e) { e.preventDefault(); A.authMode = signup ? 'login' : 'signup'; viewAuth(); });
+    bind('#forgot', 'click', function (el, e) {
+      e.preventDefault();
+      var em = document.getElementById('aemail').value.trim();
+      if (!em) { toast('Écris ton e-mail d\'abord'); return; }
+      Store.reset(em).then(function () { toast('E-mail de réinitialisation envoyé'); }).catch(errMsg);
+    });
+  }
+
+  // ---------- accueil ----------
+  function ring(p) {
+    var C = 2 * Math.PI * 50, len = Math.max(0, Math.min(100, p)) / 100 * C;
+    return '<svg width="116" height="116" viewBox="0 0 120 120" role="img" aria-label="' + pct(p) + ' % du Coran"><circle cx="60" cy="60" r="50" fill="none" stroke="#24332B" stroke-width="10"/>' +
+      (len > 0 ? '<circle cx="60" cy="60" r="50" fill="none" stroke="#D9B26F" stroke-width="10" stroke-dasharray="' + Math.max(len, 1).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 60 60)" stroke-linecap="round"/>' : '') +
+      '<text x="60" y="60" text-anchor="middle" fill="#EEF2EE" font-family="Inter" font-size="' + (p >= 10 ? 22 : 24) + '" font-weight="700">' + pct(p) + '%</text>' +
+      '<text x="60" y="78" text-anchor="middle" fill="#A3B1A9" font-family="Inter" font-size="11">du Coran</text></svg>';
+  }
+  function viewHome() {
+    var st = Q.stats(A.arr), d = D(), mode = S().pct;
+    var main = mode === 'pages' ? st.pctPages : st.pctVerses;
+    var name = d.profile.name ? ', ' + esc(d.profile.name) : '';
+    var portion = todayPortion(), rv = dueReviews();
+    var week = 0; for (var i = 0; i < 7; i++) { var L = d.log[addDays(today(), -i)]; if (L) week += L.l || 0; }
+    var h = '<div class="page">' +
+      '<div class="row between"><div><div class="muted" style="font-size:13px">' + esc(fmtDate(today(), { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' +
+      '<h1 style="margin-top:2px">Salam' + name + '</h1></div>' +
+      '<div class="pill">' + ic('flame', 16, '#D9B26F') + streak() + ' j</div></div>' +
+      (Store.mode === 'local' ? '<div class="card small muted">Mode local : pas encore de Firebase configuré, tes données restent sur cet appareil.</div>' : '') +
+      '<div class="card row" style="gap:16px">' + ring(main) +
+      '<div class="col" style="gap:8px;flex:1"><div><div style="font-size:22px;font-weight:700">' + st.mem + ' <span class="muted" style="font-size:13px;font-weight:500">versets</span></div>' +
+      '<div class="muted small">sur 6 236 · ' + pct(st.pages) + ' pages sur 604</div>' +
+      '<div class="muted xs" style="margin-top:2px">' + (mode === 'pages' ? pct(st.pctVerses) + ' % en nombre de versets' : pct(st.pctPages) + ' % en pages') + '</div></div>' +
+      '<div class="small row"><span class="sw" style="background:#D9B26F"></span>Mémorisé · ' + st.surahsDone + ' sourates</div>' +
+      '<div class="small row"><span class="sw" style="background:#6B5A33"></span>En cours · ' + st.cours + ' versets</div></div></div>';
+
+    h += '<h2>Aujourd\'hui</h2>';
+    if (!d.goal) {
+      h += '<a class="card link alt" href="#/goal"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('goal', 22, '#D9B26F') + '</div><div style="flex:1"><div style="font-weight:600">Fixe ton objectif</div><div class="muted small">L\'appli te calcule un programme jour par jour</div></div>' + ic('next', 18, '#A3B1A9') + '</a>';
+    } else if (portion.rest) {
+      h += '<div class="card alt"><div style="font-weight:600">Jour de repos</div><div class="muted small">Pas de nouveau verset aujourd\'hui, profites-en pour réviser.</div></div>';
+    } else if (portion.empty) {
+      h += '<div class="card alt"><div style="font-weight:600">Objectif atteint, ma shaa Allah</div><div class="muted small">Fixe-toi un nouvel objectif dans Programme.</div></div>';
+    } else {
+      var first = Q.sa(portion.list[0]);
+      h += '<div class="card alt col" style="gap:12px"><div class="row" style="gap:14px"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic(portion.finished ? 'check' : 'plus', 22, '#D9B26F') + '</div>' +
+        '<div style="flex:1"><div class="muted small">Nouveau · ' + portion.list.length + ' verset' + (portion.list.length > 1 ? 's' : '') + (portion.finished ? ' · fait ✓' : '') + '</div>' +
+        '<div style="font-weight:600;margin-top:2px">' + esc(labelRange(portion.list)) + '</div></div>' +
+        '<div class="ar-name" style="font-size:22px">' + esc(Q.surahAr(first[0])) + '</div></div>' +
+        '<div class="row"><a class="btn sm ghost" style="flex:1" href="#/s/' + first[0] + '/' + first[1] + '">Ouvrir et écouter</a>' +
+        (portion.finished ? '' : '<button class="btn sm" style="flex:1" id="learned">' + ic('check', 16) + ' J\'ai appris</button>') + '</div></div>';
+    }
+    var rvDone = rv.doneToday.length;
+    h += '<a class="card link alt" href="#/review"><div class="icon-box" style="background:rgba(78,201,148,.14)">' + ic('review', 22, '#4EC994') + '</div><div style="flex:1">' +
+      '<div class="muted small">Révision · ' + (rv.list.length ? rv.list.length + ' page' + (rv.list.length > 1 ? 's' : '') + ' · ~' + rv.list.length * 4 + ' min' : (rvDone ? rvDone + ' faite' + (rvDone > 1 ? 's' : '') + ' ✓' : 'rien à réviser')) + '</div>' +
+      '<div style="font-weight:600;margin-top:2px">' + (rv.list.length ? esc(rv.list.slice(0, 2).map(function (p) { return pageLabel(+p); }).join(' · ')) : (st.mem ? 'Tout est à jour' : 'Marque ce que tu connais déjà')) + '</div></div>' + ic('next', 18, '#A3B1A9') + '</a>';
+
+    if (d.goal) {
+      var gi = goalInfo(d.goal), gp = gi.total ? gi.done / gi.total * 100 : 0;
+      h += '<a class="card col" href="#/goal" style="text-decoration:none;color:inherit;gap:10px"><div class="row between"><div style="font-size:14px;font-weight:600">Objectif · ' + esc(goalTitle(d.goal)) + '</div>' +
+        '<div style="font-size:13px;color:#D9B26F;font-weight:600;white-space:nowrap">' + Math.round(gp) + ' %</div></div>' +
+        '<div class="bar"><i style="width:' + gp + '%"></i></div>' +
+        '<div class="muted small">' + (gi.late ? 'Date dépassée : mets à jour ta date' : gi.remaining + ' versets restants · ' + gi.per + ' / séance') + '</div></a>';
+    }
+    if (!st.mem && !st.cours) h += '<a class="btn ghost" href="#/map">Indiquer ce que je connais déjà</a>';
+    h += '<div class="stats3"><div class="stat"><span class="muted xs">Juz complets</span><b>' + st.juzDone + '<span class="muted" style="font-size:12px"> / 30</span></b></div>' +
+      '<div class="stat"><span class="muted xs">Hizb complets</span><b>' + st.hizbDone + '<span class="muted" style="font-size:12px"> / 60</span></b></div>' +
+      '<div class="stat"><span class="muted xs">Cette semaine</span><b>+' + week + '<span class="muted" style="font-size:12px"> v.</span></b></div></div></div>';
+    mount(h, 'home');
+    bind('#learned', 'click', function () {
+      setStatus(portion.list, 2, { log: true }); toast('Bravo ! ' + portion.list.length + ' versets ajoutés'); viewHome();
+    });
+  }
+  function goalTitle(g) {
+    if (g.type === 'juz') return 'Juz ' + g.juz.slice().sort(function (a, b) { return a - b; }).join(', ') + (g.deadline ? ' avant le ' + fmtDate(g.deadline, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+    if (g.type === 'surahs') return Q.surahName(Math.min(g.from, g.to)) + ' → ' + Q.surahName(Math.max(g.from, g.to));
+    if (g.type === 'all') return 'Coran complet';
+    return 'Rythme libre · ' + g.perDay + ' v./jour';
+  }
+
+  // ---------- carte ----------
+  function cellClass(r) { return r.mem === r.tot ? 'full' : (r.mem + r.cours) > 0 ? 'part' : ''; }
+  function viewMap() {
+    var mode = A.mapMode, st = Q.stats(A.arr);
+    var h = '<div class="page"><div class="row between"><h1>Carte du Coran</h1><div class="muted small">' + pct(S().pct === 'pages' ? st.pctPages : st.pctVerses) + ' %</div></div>' +
+      '<div class="seg">' + [['juz', 'Juz · 30'], ['hizb', 'Hizb · 60'], ['sour', 'Sourates · 114']].map(function (t) {
+        return '<button data-mode="' + t[0] + '" class="' + (mode === t[0] ? 'on' : '') + '">' + t[1] + '</button>';
+      }).join('') + '</div>';
+    var cells = [], cols, size;
+    if (mode === 'juz') { cols = 6; size = 50; for (var j = 1; j <= 30; j++) cells.push({ n: j, r: Q.rangePct(A.arr, Q.juzRange(j)) }); }
+    else if (mode === 'hizb') { cols = 10; size = 32; for (var hz = 1; hz <= 60; hz++) cells.push({ n: hz, r: Q.rangePct(A.arr, Q.hizbRange(hz)) }); }
+    else { cols = 10; size = 32; for (var s = 1; s <= 114; s++) cells.push({ n: s, r: Q.rangePct(A.arr, Q.surahRange(s)) }); }
+    if (mode === 'sour') h += '<input type="text" id="search" placeholder="Chercher une sourate (nom ou numéro)…">';
+    h += '<div class="grid" style="grid-template-columns:repeat(' + cols + ',minmax(0,1fr))">' + cells.map(function (c) {
+      var p = Math.round(c.r.mem / c.r.tot * 100);
+      return '<button class="cell ' + cellClass(c.r) + (A.mapSel === c.n ? ' sel' : '') + '" data-n="' + c.n + '" style="height:' + size + 'px;font-size:' + (mode === 'juz' ? 15 : 11) + 'px" aria-label="' + (mode === 'juz' ? 'Juz ' : mode === 'hizb' ? 'Hizb ' : 'Sourate ') + c.n + ', ' + p + ' %">' + c.n + '</button>';
+    }).join('') + '</div>' +
+      '<div class="legend"><span><i class="sw" style="background:#D9B26F"></i>Mémorisé</span><span><i class="sw" style="background:#6B5A33"></i>Partiel</span><span><i class="sw" style="background:#1C2822;border:1px solid #2A3A31"></i>À apprendre</span></div>';
+    h += '<div id="detail"></div></div>';
+    mount(h, 'map');
+    bind('.seg button', 'click', function (el) { A.mapMode = el.dataset.mode; A.mapSel = null; viewMap(); });
+    bind('.cell', 'click', function (el) {
+      var n = +el.dataset.n;
+      if (mode === 'sour') { location.hash = '#/s/' + n; return; }
+      A.mapSel = n;
+      $app.querySelectorAll('.cell.sel').forEach(function (c) { c.classList.remove('sel'); }); el.classList.add('sel');
+      renderDetail();
+    });
+    bind('#search', 'input', function (el) {
+      var q = el.value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      $app.querySelectorAll('.cell').forEach(function (c) {
+        var n = +c.dataset.n, nm = Q.surahName(n).toLowerCase().replace(/[^a-z0-9]/g, '');
+        c.style.opacity = !q || String(n) === q || nm.indexOf(q) >= 0 ? '1' : '.2';
+      });
+    });
+    if (A.mapSel) renderDetail();
+  }
+  function renderDetail() {
+    var n = A.mapSel, mode = A.mapMode, r = mode === 'juz' ? Q.juzRange(n) : Q.hizbRange(n);
+    var rp = Q.rangePct(A.arr, r);
+    var h = '<div class="card col" style="gap:12px"><div class="row between"><h2>' + (mode === 'juz' ? 'Juz ' : 'Hizb ') + n + '</h2><div class="muted small">' + rp.mem + ' / ' + rp.tot + ' versets</div></div>';
+    Q.surahsInRange(r).forEach(function (s) {
+      var sr = Q.surahRange(s), a = Math.max(sr[0], r[0]), b = Math.min(sr[1], r[1]);
+      var x = Q.rangePct(A.arr, [a, b]), from = a - sr[0] + 1, to = b - sr[0] + 1, partial = from > 1 || to < Q.surahLen(s);
+      h += '<a href="#/s/' + s + '/' + from + '" style="text-decoration:none;color:inherit" class="col"><div class="row between small" style="font-size:13px"><span>' + s + ' · ' + esc(Q.surahName(s)) + (partial ? ' <span class="muted">(' + from + '–' + to + ')</span>' : '') + '</span>' +
+        '<span style="color:' + (x.mem === x.tot ? '#D9B26F' : '#A3B1A9') + '">' + x.mem + ' / ' + x.tot + (x.cours ? ' · ' + x.cours + ' en cours' : '') + '</span></div>' +
+        '<div class="bar thin"><i style="width:' + (x.mem / x.tot * 100) + '%"></i><i class="p" style="width:' + (x.cours / x.tot * 100) + '%"></i></div></a>';
+    });
+    h += '<div class="row"><button class="btn sm ghost" id="markAll" style="flex:1">Tout marquer mémorisé</button><button class="btn sm ghost" id="clearAll" style="flex:1">Tout effacer</button></div></div>';
+    var box = document.getElementById('detail'); box.innerHTML = h;
+    var list = []; for (var i = r[0]; i <= r[1]; i++) list.push(i);
+    box.querySelector('#markAll').onclick = safe('Marquer', function () { setStatus(list, 2); viewMap(); toast('Marqué comme mémorisé'); });
+    box.querySelector('#clearAll').onclick = safe('Effacer', function () { if (confirm('Effacer la progression de ce ' + (mode === 'juz' ? 'juz' : 'hizb') + ' ?')) { setStatus(list, 0); viewMap(); } });
+  }
+
+  // ---------- lecteur audio ----------
+  var P = { queue: [], idx: 0, rep: 0, s: 0, playing: false, el: document.getElementById('player') };
+  P.el.addEventListener('ended', safe('Audio', function () {
+    P.rep++;
+    if (P.rep < (S().repeat || 1)) { P.el.currentTime = 0; P.el.play(); return; }
+    P.rep = 0; P.idx++;
+    if (P.idx < P.queue.length) playCurrent(); else stopAudio();
+  }));
+  P.el.addEventListener('error', function () {
+    if (!P.playing) return;
+    showError('Audio', { message: 'Impossible de lire ' + P.el.src + ' (récitateur indisponible pour ce verset ? connexion ?)' });
+    stopAudio();
+  });
+  function playCurrent() {
+    var a = P.queue[P.idx];
+    P.playing = true;
+    P.el.src = Q.audioUrl(S().reciter, P.s, a);
+    P.el.play().catch(function (e) { if (e.name !== 'AbortError') showError('Lecture audio', e); });
+    highlight(a);
+  }
+  function playVerses(s, list) { P.s = s; P.queue = list; P.idx = 0; P.rep = 0; playCurrent(); updatePlayBtn(); }
+  function stopAudio() {
+    P.playing = false; try { P.el.pause(); } catch (e) {}
+    P.queue = []; highlight(null); updatePlayBtn();
+  }
+  function highlight(a) {
+    document.querySelectorAll('.verse.playing').forEach(function (v) { v.classList.remove('playing'); });
+    if (a == null) return;
+    var v = document.getElementById('v' + a);
+    if (v) { v.classList.add('playing'); v.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  }
+  function updatePlayBtn() {
+    var b = document.getElementById('playAll'); if (!b) return;
+    b.innerHTML = (P.playing ? ic('stop', 16) + ' Stop' : ic('play', 16) + ' Écouter');
+  }
+
+  // ---------- sourate (lecture + marquage) ----------
+  function viewSurah(s, startA) {
+    if (!(s >= 1 && s <= 114)) { location.hash = '#/map'; return; }
+    var len = Q.surahLen(s), r = Q.surahRange(s);
+    var first = Q.juzOf(r[0]), last = Q.juzOf(r[1]);
+    var h = '<div class="page' + (A.testMode ? ' hide-ar' : '') + '" id="spage">' +
+      '<div class="row"><a href="#/map" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a>' +
+      '<div style="flex:1;min-width:0"><div style="font-size:19px;font-weight:700">' + s + ' · ' + esc(Q.surahName(s)) + '</div>' +
+      '<div class="muted small">' + len + ' versets · Juz ' + first + (last !== first ? '–' + last : '') + ' · ' + (Q.D.surahs[s - 1][4] === 'M' ? 'mecquoise' : 'médinoise') + '</div></div>' +
+      '<div class="ar-name" style="font-size:28px">' + esc(Q.surahAr(s)) + '</div></div>' +
+
+      '<div class="card col" style="gap:10px">' +
+      '<div class="row wrap" style="gap:8px"><button class="btn sm" id="playAll"></button>' +
+      '<select class="mini" id="reciter" aria-label="Récitateur">' + Q.RECITERS.map(function (x) { return '<option value="' + x.id + '"' + (x.id === S().reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' +
+      '<select class="mini" id="repeat" aria-label="Répétitions">' + [1, 2, 3, 5, 10].map(function (n) { return '<option value="' + n + '"' + (n === S().repeat ? ' selected' : '') + '>×' + n + '</option>'; }).join('') + '</select></div>' +
+      '<div class="row wrap" style="gap:4px 14px"><label class="check"><input type="checkbox" id="tTr"' + (S().translit ? ' checked' : '') + '>Phonétique</label>' +
+      '<label class="check"><input type="checkbox" id="tFr"' + (S().trans ? ' checked' : '') + '>Traduction</label>' +
+      '<label class="check"><input type="checkbox" id="tTest"' + (A.testMode ? ' checked' : '') + '>Mode test</label></div>' +
+      '<div class="muted xs">Écouter = à partir du verset choisi (ou du 1er). Le bouton ▶ d\'un verset ne joue que ce verset.</div></div>' +
+
+      '<div class="card col" style="gap:10px"><div class="row between"><h2>Mes versets</h2><div class="muted small" id="ssum"></div></div>' +
+      '<div class="seg" id="brush">' + [[2, 'Mémorisé'], [1, 'En cours'], [0, 'Effacer']].map(function (b) { return '<button data-b="' + b[0] + '" class="' + (A.brush === b[0] ? 'on' : '') + '">' + b[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="grid" id="chips" style="grid-template-columns:repeat(9,minmax(0,1fr));gap:5px"></div>' +
+      '<div class="row wrap" style="gap:8px"><span class="small muted">Plage du</span><input class="mini" type="number" id="rFrom" min="1" max="' + len + '" value="1">' +
+      '<span class="small muted">au</span><input class="mini" type="number" id="rTo" min="1" max="' + len + '" value="' + len + '">' +
+      '<button class="btn sm ghost" id="rApply">Appliquer</button></div>' +
+      '<div class="muted xs">Choisis un état puis touche des numéros, ou applique-le à une plage.</div></div>' +
+      '<div id="verses" class="col"><div class="empty">Chargement du texte…</div></div></div>';
+    mount(h, 'map');
+    updatePlayBtn();
+    var renderChips = function () {
+      var c = '', m = 0, k = 0;
+      for (var a = 1; a <= len; a++) {
+        var v = A.arr[r[0] + a - 1]; if (v === 2) m++; else if (v === 1) k++;
+        c += '<button class="cell ' + (v === 2 ? 'full' : v === 1 ? 'part' : '') + '" data-a="' + a + '" style="height:34px">' + a + '</button>';
+      }
+      document.getElementById('chips').innerHTML = c;
+      document.getElementById('ssum').textContent = m + ' mémorisés · ' + k + ' en cours';
+      document.querySelectorAll('.verse .badge').forEach(function (b) {
+        var a2 = +b.dataset.a, v2 = A.arr[r[0] + a2 - 1]; b.className = 'badge s' + v2;
+      });
+    };
+    renderChips();
+    document.getElementById('chips').addEventListener('click', safe('Marquage', function (e) {
+      var b = e.target.closest('.cell'); if (!b) return;
+      setStatus([r[0] + (+b.dataset.a) - 1], A.brush); renderChips();
+    }));
+    bind('#brush button', 'click', function (el) { A.brush = +el.dataset.b; $app.querySelectorAll('#brush button').forEach(function (x) { x.classList.toggle('on', x === el); }); });
+    bind('#rApply', 'click', function () {
+      var f = Math.max(1, Math.min(len, +document.getElementById('rFrom').value || 1)), t = Math.max(1, Math.min(len, +document.getElementById('rTo').value || len));
+      var list = []; for (var a = Math.min(f, t); a <= Math.max(f, t); a++) list.push(r[0] + a - 1);
+      setStatus(list, A.brush); renderChips(); toast('Versets ' + Math.min(f, t) + ' à ' + Math.max(f, t) + ' mis à jour');
+    });
+    bind('#reciter', 'change', function (el) { S().reciter = el.value; Store.save(); if (P.playing) playVerses(s, P.queue.slice(P.idx)); });
+    bind('#repeat', 'change', function (el) { S().repeat = +el.value; Store.save(); });
+    bind('#tTr', 'change', function (el) { S().translit = el.checked; Store.save(); $app.querySelectorAll('.verse .tr').forEach(function (x) { x.hidden = !el.checked; }); });
+    bind('#tFr', 'change', function (el) { S().trans = el.checked; Store.save(); $app.querySelectorAll('.verse .fr').forEach(function (x) { x.hidden = !el.checked; }); });
+    bind('#tTest', 'change', function (el) {
+      A.testMode = el.checked; document.getElementById('spage').classList.toggle('hide-ar', el.checked);
+      $app.querySelectorAll('.verse .ar').forEach(function (x) { x.classList.toggle('masked', el.checked); });
+    });
+    bind('#playAll', 'click', function () {
+      if (P.playing) { stopAudio(); return; }
+      var from = A.sel || startA || 1, list = []; for (var a = from; a <= len; a++) list.push(a);
+      playVerses(s, list);
+    });
+
+    Q.fetchSurah(s).then(function (vs) {
+      if (A.view !== 'surah:' + s) return;
+      var html = vs.map(function (v) {
+        var st = A.arr[r[0] + v.a - 1];
+        return '<div class="verse" id="v' + v.a + '"><div class="row between"><button class="badge s' + st + '" data-a="' + v.a + '" data-act="cycle" aria-label="Changer l\'état du verset ' + v.a + '">' + v.a + '</button>' +
+          '<div class="row" style="gap:6px"><span class="muted xs">p. ' + v.page + '</span>' +
+          '<button class="iconbtn sm" data-act="weak" data-a="' + v.a + '" aria-label="Signaler un point faible">' + ic('flag', 16) + '</button>' +
+          '<button class="iconbtn sm" data-act="play1" data-a="' + v.a + '" aria-label="Écouter ce verset">' + ic('play', 14) + '</button></div></div>' +
+          '<div class="ar' + (A.testMode ? ' masked' : '') + '" style="font-size:' + S().arSize + 'px">' + esc(v.ar) + '</div>' +
+          '<div class="tr"' + (S().translit ? '' : ' hidden') + '>' + esc(S().trStyle === 'en' ? v.tr : Q.frTranslit(v.tr)) + '</div>' +
+          '<div class="fr"' + (S().trans ? '' : ' hidden') + '>' + esc(v.fr) + '</div></div>';
+      }).join('');
+      var box = document.getElementById('verses');
+      box.innerHTML = (s !== 1 && s !== 9 ? '<div class="ar" style="text-align:center;font-size:' + (S().arSize - 2) + 'px;color:#D9B26F">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>' : '') + html +
+        '<div class="muted xs" style="text-align:center">Traduction : Muhammad Hamidullah (celle de Mawaqit) · Texte : alquran.cloud · Audio : everyayah.com</div>';
+      box.addEventListener('click', safe('Verset', function (e) {
+        var ar = e.target.closest('.ar.masked'); if (ar) { ar.classList.remove('masked'); return; }
+        var b = e.target.closest('[data-act]'); if (!b) return;
+        var a = +b.dataset.a, gi = r[0] + a - 1;
+        A.sel = a;
+        if (b.dataset.act === 'play1') { if (P.playing && P.queue.length === 1 && P.queue[0] === a) stopAudio(); else playVerses(s, [a]); }
+        else if (b.dataset.act === 'cycle') { var nv = A.arr[gi] === 0 ? 1 : A.arr[gi] === 1 ? 2 : 0; setStatus([gi], nv); renderChips(); }
+        else if (b.dataset.act === 'weak') {
+          var note = prompt('Point faible sur ' + Q.surahName(s) + ' ' + a + ' (note facultative, ex. « confondu avec… ») :', '');
+          if (note === null) return;
+          var w = D().weak.filter(function (x) { return x.s === s && x.a === a; })[0];
+          if (w) { w.n++; if (note) w.note = note; } else D().weak.push({ s: s, a: a, note: note, n: 1 });
+          Store.save(); toast('Ajouté aux points faibles');
+        }
+      }));
+      renderChips();
+      if (startA > 1) { var el = document.getElementById('v' + startA); if (el) el.scrollIntoView({ block: 'center' }); }
+    }).catch(function (e) {
+      showError('Chargement du texte', e);
+      var box = document.getElementById('verses'); if (box) box.innerHTML = '<div class="empty">Texte indisponible (connexion ?). Le marquage des versets reste possible au-dessus.</div>';
+    });
+  }
+
+  // ---------- objectif ----------
+  function viewGoal() {
+    var g = A.draft || (A.draft = JSON.parse(JSON.stringify(D().goal || { type: 'juz', juz: [30], from: 78, to: 114, perDay: 3, order: 'end',
+      deadline: addDays(today(), 90), days: [true, true, true, true, true, false, false] })));
+    if (!g.juz) g.juz = [30];
+    var info = goalInfo(g), saved = !!D().goal;
+    var h = '<div class="page"><h1>Mon objectif</h1>' +
+      '<div class="chips">' + [['juz', 'Des juz'], ['surahs', 'Des sourates'], ['all', 'Coran complet'], ['free', 'Rythme libre']].map(function (t) {
+        return '<button class="chip' + (g.type === t[0] ? ' on' : '') + '" data-type="' + t[0] + '">' + t[1] + '</button>';
+      }).join('') + '</div>';
+    if (g.type === 'juz') {
+      h += '<div class="col" style="gap:8px"><div class="muted small">Choisis un ou plusieurs juz</div><div class="grid" style="grid-template-columns:repeat(10,minmax(0,1fr))">';
+      for (var j = 1; j <= 30; j++) h += '<button class="cell' + (g.juz.indexOf(j) >= 0 ? ' full' : '') + '" data-juz="' + j + '" style="height:34px">' + j + '</button>';
+      h += '</div></div>';
+    } else if (g.type === 'surahs') {
+      var opts = function (v) { var o = ''; for (var s = 1; s <= 114; s++) o += '<option value="' + s + '"' + (s === v ? ' selected' : '') + '>' + s + ' · ' + esc(Q.surahName(s)) + '</option>'; return o; };
+      h += '<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><label class="field">De<select id="gFrom">' + opts(g.from) + '</select></label><label class="field">À<select id="gTo">' + opts(g.to) + '</select></label></div>';
+    }
+    h += '<div class="col" style="gap:8px"><div class="muted small">Ordre d\'apprentissage</div><div class="seg">' +
+      '<button data-order="end" class="' + (g.order === 'end' ? 'on' : '') + '">De la fin (An-Nās →)</button><button data-order="start" class="' + (g.order === 'start' ? 'on' : '') + '">Du début</button></div></div>';
+    if (g.type === 'free') h += '<label class="field">Versets par jour<input type="number" id="gPer" min="1" max="100" value="' + (g.perDay || 3) + '"></label>';
+    else h += '<label class="field">Avant le<input type="date" id="gDate" value="' + g.deadline + '" min="' + today() + '"></label>';
+    if (g.type !== 'free') {
+      h += '<div class="col" style="gap:8px"><div class="muted small">Jours d\'apprentissage</div><div class="grid" style="grid-template-columns:repeat(7,minmax(0,1fr))">' +
+        ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(function (l, i) { return '<button class="cell' + (g.days[i] ? ' full' : '') + '" data-day="' + i + '" style="height:44px;font-size:14px">' + l + '</button>'; }).join('') + '</div></div>';
+    }
+    h += '<div class="card col" style="gap:8px"><div class="muted small">Ton rythme</div>' +
+      (info.remaining === 0 ? '<div style="font-weight:600">Tout est déjà mémorisé dans cet objectif ✓</div>' :
+        '<div class="row" style="align-items:baseline;gap:8px"><div style="font-size:34px;font-weight:700;color:#D9B26F">' + info.per + '</div><div style="font-weight:600">versets par séance</div></div>' +
+        '<div class="muted small" style="line-height:1.5">' + info.remaining + ' versets restants sur ' + info.total + ' · ' +
+        (g.type === 'free' ? '≈ ' + info.sessions + ' jours pour finir' : info.sessions + ' séances d\'ici le ' + fmtDate(g.deadline, { day: 'numeric', month: 'long', year: 'numeric' })) +
+        '. Si tu rates un jour, le programme se recalcule tout seul.</div>' +
+        (info.per > 20 ? '<div class="small" style="color:#E8A08F">C\'est beaucoup par séance : recule la date ou ajoute des jours.</div>' : '')) +
+      '<hr class="sep"><div class="row between muted small"><span>+ révision automatique</span><span>~' + (10 + info.per * 3) + ' min / séance</span></div></div>';
+    var ns = nextSessions(g, 3);
+    if (ns.length) h += '<h2>Prochaines séances</h2>' + ns.map(function (x) { return '<div class="card alt row" style="padding:10px 14px"><div class="muted small" style="width:70px">' + esc(fmtDate(x.date)) + '</div><div style="font-weight:600;font-size:14px;flex:1">' + esc(x.label) + '</div></div>'; }).join('');
+    h += '<button class="btn block" id="gSave">' + (saved ? 'Mettre à jour l\'objectif' : 'Valider l\'objectif') + '</button>' +
+      (saved ? '<button class="btn ghost block" id="gDel">Supprimer l\'objectif</button>' : '') + '</div>';
+    mount(h, 'goal');
+    var re = function () { viewGoal(); };
+    bind('[data-type]', 'click', function (el) { g.type = el.dataset.type; re(); });
+    bind('[data-juz]', 'click', function (el) { var j = +el.dataset.juz, i = g.juz.indexOf(j); if (i >= 0) { if (g.juz.length > 1) g.juz.splice(i, 1); } else g.juz.push(j); re(); });
+    bind('[data-order]', 'click', function (el) { g.order = el.dataset.order; re(); });
+    bind('[data-day]', 'click', function (el) { var i = +el.dataset.day; g.days[i] = !g.days[i]; if (!g.days.some(Boolean)) g.days[i] = true; re(); });
+    bind('#gFrom', 'change', function (el) { g.from = +el.value; re(); });
+    bind('#gTo', 'change', function (el) { g.to = +el.value; re(); });
+    bind('#gDate', 'change', function (el) { if (el.value) { g.deadline = el.value < today() ? today() : el.value; re(); } });
+    bind('#gPer', 'change', function (el) { g.perDay = Math.max(1, Math.min(100, +el.value || 3)); re(); });
+    bind('#gSave', 'click', function () {
+      g.createdAt = g.createdAt || today(); delete g.today;
+      D().goal = JSON.parse(JSON.stringify(g)); A.draft = null; Store.save(); toast('Objectif enregistré'); location.hash = '#/home';
+    });
+    bind('#gDel', 'click', function () { if (confirm('Supprimer ton objectif ?')) { D().goal = null; A.draft = null; Store.save(); viewGoal(); } });
+  }
+
+  // ---------- révision ----------
+  function viewReview() {
+    var rv = dueReviews(), d = D();
+    var total = rv.list.length + rv.doneToday.length;
+    var h = '<div class="page"><div class="row between"><h1>Révision</h1><div class="muted small">' + rv.doneToday.length + ' / ' + total + '</div></div>' +
+      '<div class="bar"><i style="background:#4EC994;width:' + (total ? rv.doneToday.length / total * 100 : 0) + '%"></i></div>';
+    if (!Object.keys(d.reviews).length) h += '<div class="empty">Rien à réviser pour l\'instant.<br>Dès que tu marques des versets comme mémorisés, ils reviennent ici au bon moment (révision espacée par page du mushaf).</div>';
+    else if (!rv.list.length) h += '<div class="card alt"><div style="font-weight:600">Tout est à jour ✓</div><div class="muted small">Prochaine révision : ' + esc(fmtDate(nextDue())) + '</div></div>';
+    rv.list.forEach(function (p, i) {
+      var r = d.reviews[p], active = i === 0;
+      h += '<div class="card' + (active ? ' active' : '') + ' col" style="gap:12px"><div class="row" style="gap:12px">' +
+        '<div class="badge' + (active ? ' s2' : '') + '" style="border-radius:50%;width:36px">' + (i + 1) + '</div><div style="flex:1;min-width:0">' +
+        '<div class="muted xs" style="text-transform:uppercase;letter-spacing:.06em">' + kindOf(r) + ' · page ' + p + '</div>' +
+        '<div style="font-weight:600;margin-top:2px">' + esc(pageLabel(+p)) + '</div>' +
+        '<div class="muted small">' + (r.last ? 'Dernière révision ' + esc(fmtDate(r.last)) : 'Jamais révisée') + '</div></div>' +
+        '<a class="iconbtn sm" href="#/s/' + Q.sa(firstMem(+p))[0] + '/' + Q.sa(firstMem(+p))[1] + '" aria-label="Ouvrir le texte">' + ic('eye', 16) + '</a></div>' +
+        '<div class="muted small">Récite de mémoire, puis note-toi :</div>' +
+        '<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="btn sm green" data-p="' + p + '" data-q="3">Fluide</button>' +
+        '<button class="btn sm amber" data-p="' + p + '" data-q="2">Hésitations</button><button class="btn sm red" data-p="' + p + '" data-q="1">À revoir</button></div></div>';
+    });
+    if (rv.totalDue > rv.list.length) h += '<div class="muted small">+ ' + (rv.totalDue - rv.list.length) + ' page(s) en retard, reportées (max ' + S().maxReview + ' / jour, réglable dans Profil).</div>';
+    h += '<div class="card col" style="gap:10px"><h2>Points faibles</h2>' + (d.weak.length ? d.weak.map(function (w, i) {
+      return '<div class="row between" style="font-size:13px"><a href="#/s/' + w.s + '/' + w.a + '" style="color:inherit;text-decoration:none;flex:1">' + esc(Q.surahName(w.s)) + ' · v. ' + w.a + (w.note ? ' <span class="muted">— ' + esc(w.note) + '</span>' : '') + '</a>' +
+        '<span style="color:#E8A08F;margin:0 8px">×' + w.n + '</span><button class="iconbtn sm" data-delweak="' + i + '" aria-label="Retirer">' + ic('x', 14) + '</button></div>';
+    }).join('') : '<div class="muted small">Signale un verset avec le drapeau dans la lecture d\'une sourate.</div>') + '</div>';
+    h += '<div class="col" style="gap:8px"><div class="muted small">5 dernières semaines</div>' + heatmap() + '</div></div>';
+    mount(h, 'review');
+    bind('[data-q]', 'click', function (el) { rate(el.dataset.p, +el.dataset.q); viewReview(); });
+    bind('[data-delweak]', 'click', function (el) { d.weak.splice(+el.dataset.delweak, 1); Store.save(); viewReview(); });
+  }
+  function firstMem(p) { var r = Q.pageRange(p); for (var i = r[0]; i <= r[1]; i++) if (A.arr[i] === 2) return i; return r[0]; }
+  function nextDue() { var rv = D().reviews, m = null; Object.keys(rv).forEach(function (p) { if (!m || rv[p].due < m) m = rv[p].due; }); return m || today(); }
+  function heatmap() {
+    var L = D().log, h = '<div class="heat">';
+    var start = addDays(today(), -(wdIdx(today()) + 28)); // 5 semaines, alignées sur le lundi
+    for (var i = 0; i < 35; i++) {
+      var d = addDays(start, i), x = L[d], v = x ? (x.l || 0) + (x.r || 0) * 3 : 0;
+      var c = d > today() ? 'transparent' : v === 0 ? '#1C2822' : v < 4 ? '#4A4128' : v < 10 ? '#8A7442' : '#D9B26F';
+      h += '<i style="background:' + c + '" title="' + d + '"></i>';
+    }
+    return h + '</div>';
+  }
+
+  // ---------- profil ----------
+  function viewProfile() {
+    var d = D(), s = S(), st = Q.stats(A.arr);
+    var h = '<div class="page"><div class="row between"><h1>Profil</h1><span class="row small muted"><span class="save-dot" id="sdot"></span><span id="stxt">Enregistré</span></span></div>' +
+      '<div class="card col"><label class="field">Prénom<input type="text" id="pName" value="' + esc(d.profile.name) + '"></label>' +
+      '<div class="muted small">' + (Store.mode === 'local' ? 'Mode local (données sur cet appareil)' : 'Connecté : ' + esc(Store.user.email || '')) + '</div></div>' +
+      '<div class="stats3"><div class="stat"><span class="muted xs">Versets</span><b>' + st.mem + '</b></div><div class="stat"><span class="muted xs">Pages</span><b>' + pct(st.pages) + '</b></div><div class="stat"><span class="muted xs">Sourates</span><b>' + st.surahsDone + '</b></div></div>' +
+      '<div class="card col"><h2>Réglages</h2>' +
+      '<label class="field">Récitateur par défaut<select id="pRec">' + Q.RECITERS.map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field">Pourcentage affiché<select id="pPct"><option value="pages"' + (s.pct === 'pages' ? ' selected' : '') + '>Par pages (plus fidèle)</option><option value="verses"' + (s.pct === 'verses' ? ' selected' : '') + '>Par nombre de versets</option></select></label>' +
+      '<label class="field">Révisions max par jour (pages)<input type="number" id="pMax" min="1" max="40" value="' + s.maxReview + '"></label>' +
+      '<label class="field">Taille du texte arabe : <span id="arv">' + s.arSize + '</span> px<input type="range" id="pAr" min="20" max="44" value="' + s.arSize + '"></label>' +
+      '<div class="ar" id="arPrev" style="font-size:' + s.arSize + 'px">ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ</div>' +
+      '<label class="field">Style de la phonétique<select id="pTrS"><option value="fr"' + (s.trStyle !== 'en' ? ' selected' : '') + '>Français (Qâlou soubhâna…)</option><option value="en"' + (s.trStyle === 'en' ? ' selected' : '') + '>Anglais (Qaaloo subhaana…)</option></select></label>' +
+      '<label class="check"><input type="checkbox" id="pTr"' + (s.translit ? ' checked' : '') + '>Afficher la phonétique</label>' +
+      '<label class="check"><input type="checkbox" id="pFr"' + (s.trans ? ' checked' : '') + '>Afficher la traduction (Hamidullah)</label></div>' +
+      '<div class="card col"><h2>Activité</h2>' + heatmap() + '</div>' +
+      '<div class="card col"><h2>Données</h2><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label>' +
+      '<button class="btn sm ghost" id="pReset" style="color:#E8A08F">Tout remettre à zéro</button></div></div>' +
+      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
+      '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
+      (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
+    mount(h, 'user');
+    Store.onSaveState = function (st2) {
+      var dot = document.getElementById('sdot'), tx = document.getElementById('stxt'); if (!dot) return;
+      dot.className = 'save-dot ' + st2; tx.textContent = { pending: 'Modifié…', saving: 'Enregistrement…', ok: 'Enregistré', error: 'Erreur' }[st2];
+    };
+    bind('#pName', 'change', function (el) { d.profile.name = el.value.trim(); Store.save(); });
+    bind('#pRec', 'change', function (el) { s.reciter = el.value; Store.save(); });
+    bind('#pPct', 'change', function (el) { s.pct = el.value; Store.save(); });
+    bind('#pMax', 'change', function (el) { s.maxReview = Math.max(1, Math.min(40, +el.value || 6)); Store.save(); });
+    bind('#pAr', 'input', function (el) { s.arSize = +el.value; document.getElementById('arv').textContent = el.value; document.getElementById('arPrev').style.fontSize = el.value + 'px'; Store.save(); });
+    bind('#pTrS', 'change', function (el) { s.trStyle = el.value; Store.save(); });
+    bind('#pTr', 'change', function (el) { s.translit = el.checked; Store.save(); });
+    bind('#pFr', 'change', function (el) { s.trans = el.checked; Store.save(); });
+    bind('#pExp', 'click', function () {
+      var blob = new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'hifz-sauvegarde-' + today() + '.json'; a.click();
+    });
+    bind('#pImp', 'change', function (el) {
+      var f = el.files[0]; if (!f) return;
+      f.text().then(function (txt) {
+        var obj = JSON.parse(txt);
+        if (!obj.progress) throw new Error('Fichier non reconnu (pas de champ « progress »)');
+        if (!confirm('Remplacer toutes tes données par ce fichier ?')) return;
+        Object.keys(obj).forEach(function (k) { d[k] = obj[k]; });
+        rebuildArr(); Store.save(); toast('Import terminé'); viewProfile();
+      }).catch(function (e) { showError('Import', e); });
+    });
+    bind('#pReset', 'click', function () {
+      if (!confirm('Effacer TOUTE ta progression, ton objectif et tes révisions ? (irréversible)')) return;
+      Store.resetData().then(function () { rebuildArr(); toast('Remis à zéro'); viewProfile(); });
+    });
+    bind('#pOut', 'click', function () { Store.signOut().catch(function (e) { showError('Déconnexion', e); }); });
+  }
+
+  // ---------- routeur ----------
+  function route() {
+    if (!Store.data) { A.view = 'auth'; viewAuth(); return; }
+    if (!A.arr) rebuildArr();
+    var parts = (location.hash || '#/home').slice(2).split('/');
+    var v = parts[0] || 'home';
+    if (v !== 'goal') A.draft = null;
+    if (v !== 'profile') Store.onSaveState = function () {};
+    try {
+      if (v === 's') { A.view = 'surah:' + (+parts[1]); A.sel = +parts[2] || null; viewSurah(+parts[1], +parts[2] || 1); }
+      else if (v === 'map') { A.view = 'map'; viewMap(); }
+      else if (v === 'goal') { A.view = 'goal'; viewGoal(); }
+      else if (v === 'review') { A.view = 'review'; viewReview(); }
+      else if (v === 'profile') { A.view = 'profile'; viewProfile(); }
+      else { A.view = 'home'; viewHome(); }
+    } catch (e) { showError('Affichage de « ' + v + ' »', e); }
+  }
+  window.addEventListener('hashchange', route);
+  Store.init(function () { A.arr = null; route(); });
+})();
