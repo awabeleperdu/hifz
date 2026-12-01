@@ -818,7 +818,7 @@
       '<div class="card col"><h2>Activité</h2>' + heatmap() + '</div>' +
       '<div class="card col"><h2>Données</h2><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label>' +
       '<button class="btn sm ghost" id="pReset" style="color:#E8A08F">Tout remettre à zéro</button></div></div>' +
-      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
+      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 3 (onglet Lire)</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
       '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
       (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
     mount(h, 'user');
