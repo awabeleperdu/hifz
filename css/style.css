@@ -94,3 +94,20 @@ details#disp>summary{list-style:none}details#disp>summary::-webkit-details-marke
 #mini .mtitle span{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.has-mini .page{padding-bottom:180px}
 body.has-mini #toast{bottom:150px}
+#mini .in{position:relative;overflow:hidden}
+#mini .mbar{position:absolute;left:0;right:0;top:0;height:3px;background:#24332B}#mini .mbar i{display:block;height:100%;width:0;background:var(--gold)}
+.avatar{border-radius:50%;background:linear-gradient(145deg,#2A3A31,#1C2822);border:1px solid #3a4d42;color:var(--gold);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.rc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.rc-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;text-decoration:none;color:var(--text)}
+.rc-card b{font-size:12px;line-height:1.25}
+.track .tmain{flex:1;min-width:0;display:flex;align-items:center;gap:10px;background:none;border:0;padding:4px 0;text-align:left;color:var(--text)}
+.track .tmain b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track .tmain .muted{display:block}
+.tnum{min-width:26px;color:var(--muted);font-size:12px;font-weight:600;text-align:center}
+.card.track.active,.qrow.active{border-color:var(--gold)}
+.qrow{color:var(--text);gap:10px}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:60;display:flex;align-items:flex-end;justify-content:center}
+#sheet .sheet-in{background:var(--surface);border:1px solid var(--line2);border-radius:20px 20px 0 0;padding:16px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:8px;max-height:70vh;overflow:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.now{gap:18px}
+.now-art{aspect-ratio:1/1;max-width:340px;width:100%;margin:6px auto;border-radius:24px;background:radial-gradient(circle at 30% 20%,#2A3A31,#121B17 70%);border:1px solid var(--line2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+input[type=range]{width:100%;accent-color:var(--gold);height:24px}

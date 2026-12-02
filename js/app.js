@@ -34,6 +34,13 @@
     read: '<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 20a2 2 0 0 0 2 2h13v-4"/>',
     book: '<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 20a2 2 0 0 0 2 2h13v-4"/>',
     pause: '<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/>',
+    down: '<path d="M12 4v12"/><path d="m6 11 6 6 6-6"/><path d="M5 20h14"/>',
+    heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+    heartf: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="currentColor"/>',
+    shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h9"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+    up: '<path d="m6 14 6-6 6 6"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
   };
   function ic(n, size, color) {
@@ -185,6 +192,7 @@
   function mount(html, on) {
     if (A.io) { A.io.disconnect(); A.io = null; }
     $app.innerHTML = html + (on ? nav(on) : '');
+    renderMini();
     window.scrollTo(0, 0);
   }
   function bind(sel, ev, fn) { $app.querySelectorAll(sel).forEach(function (el) { el.addEventListener(ev, safe('Action', function (e) { fn(el, e); })); }); }
@@ -440,6 +448,7 @@
     else playCurrent();
   }
   function playPlan(s, plan, opts) {
+    if (SP.active) spStop(); // coupe l'écoute de sourate complète
     stopAudio();
     if (!plan.length) return;
     plan.forEach(function (it) { if (!it.s) it.s = s; });
@@ -500,25 +509,184 @@
   }
   function reciterName(id) { var r = Q.RECITERS.filter(function (x) { return x.id === id; })[0]; return r ? r.name : id; }
 
-  // Mini-lecteur fixe (reste visible quand on change de page) + contrôles écran verrouillé
+  // ---------- Écouter : sourates complètes façon Spotify (source : mp3quran.net, gratuit, 244 récitateurs) ----------
+  var NICE = { 102: 'Maher Al-Muaiqly', 86: 'Nasser Al-Qatami', 12: 'Idris Abkar', 92: 'Yasser Ad-Dossari', 123: 'Mishary Alafasy',
+    30: 'Saad Al-Ghamdi', 31: 'Saoud Ash-Shuraym', 54: 'Abderrahman As-Soudais', 51: 'Abdul Basit Abdus-Samad', 118: 'Mahmoud Khalil Al-Husary',
+    112: 'Muhammad Siddiq Al-Minshawi', 4: 'Abou Bakr Ash-Shatri', 5: 'Ahmed Al-Ajmi', 60: 'Abdullah Basfar', 21: 'Khalid Al-Qahtani',
+    62: 'Abdullah Al-Juhany', 253: 'Islam Sobhi', 81: 'Fares Abbad', 178: 'Ibrahim Ad-Dossari' };
+  var FAV_DEFAULT = [102, 86, 12, 92, 123, 30];
+  var SURAH_CACHE = 'hifz-surah-v1';
+  var RC = null;
+  function loadReciters() {
+    if (RC) return Promise.resolve(RC);
+    try { var c = JSON.parse(localStorage.getItem('hifz:reciters2') || 'null'); if (c && Date.now() - c.t < 7 * 864e5) { RC = c.list; return Promise.resolve(RC); } } catch (e) {}
+    var get = function (lang) {
+      return fetch('https://www.mp3quran.net/api/v3/reciters?language=' + lang).then(function (r) {
+        if (!r.ok) throw new Error('Liste des récitateurs indisponible (HTTP ' + r.status + ')'); return r.json();
+      });
+    };
+    return Promise.all([get('fr'), get('ar')]).then(function (res) {
+      var ar = {}; res[1].reciters.forEach(function (r) { ar[r.id] = r.name; });
+      RC = res[0].reciters.map(function (r) {
+        return { id: r.id, name: NICE[r.id] || r.name, ar: ar[r.id] || '',
+          moshaf: r.moshaf.map(function (m) { return { id: m.id, name: m.name, server: m.server, list: m.surah_list.split(',').map(Number) }; }) };
+      }).sort(function (a, b) { return a.name.localeCompare(b.name, 'fr'); });
+      try { localStorage.setItem('hifz:reciters2', JSON.stringify({ t: Date.now(), list: RC })); } catch (e) {}
+      return RC;
+    });
+  }
+  function rcById(id) { return RC ? RC.filter(function (r) { return r.id === id; })[0] : null; }
+  function defMoshaf(r) {
+    var m = r.moshaf.filter(function (x) { return /hafs/i.test(x.name) && /psalmodi|murattal|مرتل/i.test(x.name); })[0]
+      || r.moshaf.filter(function (x) { return /hafs/i.test(x.name); })[0] || r.moshaf[0];
+    return m;
+  }
+  function moshafFor(r) { var id = A.moshaf && A.moshaf[r.id]; return r.moshaf.filter(function (m) { return m.id === id; })[0] || defMoshaf(r); }
+  function LS() {
+    var d = D(); if (!d.listen) d.listen = {};
+    var l = d.listen;
+    if (!l.fav) l.fav = FAV_DEFAULT.slice(); if (!l.playlists) l.playlists = []; if (!l.recent) l.recent = []; if (!l.pos) l.pos = {};
+    return l;
+  }
+  function mkTrack(r, m, s) { return { r: r.id, m: m.id, s: s, u: m.server, rn: r.name }; }
+  function trackUrl(t) { return t.u + ('00' + t.s).slice(-3) + '.mp3'; }
+  function trackKey(t) { return t.r + ':' + t.m + ':' + t.s; }
+  function fmtT(sec) { sec = Math.max(0, Math.floor(sec || 0)); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? h + ':' + pad(m) : m) + ':' + pad(s); }
+  function avatar(name, size) {
+    var ini = name.split(/[\s-]+/).filter(function (w) { return w && !/^(al|el|ad|as|ash|an|ar|abu|abou|bin|ibn)$/i.test(w); }).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase();
+    return '<div class="avatar" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size / 2.6) + 'px">' + esc(ini) + '</div>';
+  }
+
+  // Lecteur de sourates complètes (un fichier par sourate : aucune coupure)
+  var SP = { el: new Audio(), q: [], idx: 0, active: false, repeat: 'off', blobUrl: null, seekTo: 0, lastSave: 0, title: '' };
+  SP.el.preload = 'auto';
+  SP.el.addEventListener('loadedmetadata', function () { if (SP.seekTo) { try { SP.el.currentTime = SP.seekTo; } catch (e) {} SP.seekTo = 0; } spTick(); });
+  SP.el.addEventListener('timeupdate', function () {
+    spTick();
+    if (SP.active && Date.now() - SP.lastSave > 30000 && SP.el.currentTime > 5) {
+      SP.lastSave = Date.now(); LS().pos[trackKey(SP.q[SP.idx])] = Math.floor(SP.el.currentTime); Store.save();
+    }
+  });
+  SP.el.addEventListener('play', function () { spUi(); });
+  SP.el.addEventListener('pause', function () { spSavePos(); spUi(); });
+  SP.el.addEventListener('ended', safe('Lecteur', function () {
+    if (!SP.active) return;
+    delete LS().pos[trackKey(SP.q[SP.idx])];
+    if (SP.repeat === 'one') { SP.el.currentTime = 0; SP.el.play(); return; }
+    if (SP.idx + 1 < SP.q.length) { SP.idx++; spLoad(true); }
+    else if (SP.repeat === 'all') { SP.idx = 0; spLoad(true); }
+    else { SP.el.currentTime = 0; spUi(); }
+  }));
+  SP.el.addEventListener('error', function () {
+    if (!SP.active || !SP.el.getAttribute('src')) return;
+    var t = SP.q[SP.idx];
+    showError('Écoute', { message: 'Impossible de lire ' + Q.surahName(t.s) + ' (' + t.rn + ') — connexion ? Fichier : ' + trackUrl(t) });
+    spUi();
+  });
+  function spPlay(queue, startIdx, opts) {
+    if (!queue.length) return;
+    stopAudio(); // coupe le lecteur verset par verset
+    var q = queue.slice();
+    if (opts && opts.shuffle) {
+      for (var i = q.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), z = q[i]; q[i] = q[j]; q[j] = z; }
+      startIdx = 0;
+    }
+    SP.q = q; SP.idx = startIdx || 0; SP.active = true; SP.title = (opts && opts.title) || '';
+    spLoad(true, opts && opts.resume);
+  }
+  function spLoad(autoplay, resume) {
+    var t = SP.q[SP.idx], url = trackUrl(t), l = LS();
+    SP.seekTo = resume ? (l.pos[trackKey(t)] || 0) : 0;
+    if (SP.blobUrl) { URL.revokeObjectURL(SP.blobUrl); SP.blobUrl = null; }
+    var go = function (src) {
+      SP.el.src = src;
+      if (autoplay) { var p = SP.el.play(); if (p && p.catch) p.catch(function (e) { if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') showError('Écoute', e); }); }
+      spUi();
+    };
+    var hit = window.caches ? caches.open(SURAH_CACHE).then(function (c) { return c.match(url); }) : Promise.resolve(null);
+    hit.then(function (res) {
+      if (!res) return go(url);
+      return res.blob().then(function (b) { SP.blobUrl = URL.createObjectURL(b); go(SP.blobUrl); });
+    }).catch(function () { go(url); });
+    l.recent = [t].concat(l.recent.filter(function (x) { return trackKey(x) !== trackKey(t); })).slice(0, 12);
+    l.last = t; Store.save();
+    updateMediaSP();
+  }
+  function spSavePos() {
+    if (!SP.active || !SP.q[SP.idx]) return;
+    var ct = SP.el.currentTime || 0, du = SP.el.duration || 0;
+    var k = trackKey(SP.q[SP.idx]), l = LS();
+    if (ct > 10 && (!du || ct < du - 10)) l.pos[k] = Math.floor(ct); else delete l.pos[k];
+    Store.save();
+  }
+  function spToggle() { if (!SP.active) return; if (SP.el.paused) SP.el.play().catch(function (e) { showError('Écoute', e); }); else SP.el.pause(); }
+  function spNext(d) {
+    if (!SP.active) return;
+    if (d < 0 && SP.el.currentTime > 5) { SP.el.currentTime = 0; return; } // comme Spotify : « précédent » revient d'abord au début
+    var n = SP.idx + d;
+    if (n < 0) n = SP.repeat === 'all' ? SP.q.length - 1 : 0;
+    if (n >= SP.q.length) { if (SP.repeat === 'all') n = 0; else return; }
+    spSavePos(); SP.idx = n; spLoad(true);
+  }
+  function spStop() {
+    if (!SP.active) return;
+    spSavePos(); SP.active = false;
+    try { SP.el.pause(); SP.el.removeAttribute('src'); SP.el.load(); } catch (e) {}
+    renderMini(); if (A.view === 'now') viewNow();
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = 'none';
+  }
+  function spTick() {
+    var du = SP.el.duration || 0, ct = SP.el.currentTime || 0;
+    var bar = document.getElementById('miniBar'); if (bar) bar.style.width = (du ? ct / du * 100 : 0) + '%';
+    var sk = document.getElementById('npSeek'); if (sk && !sk.dataset.drag) { sk.max = Math.floor(du) || 0; sk.value = Math.floor(ct); }
+    var a = document.getElementById('npCur'); if (a) a.textContent = fmtT(ct);
+    var b = document.getElementById('npDur'); if (b) b.textContent = du ? fmtT(du) : '--:--';
+    if (navigator.mediaSession && navigator.mediaSession.setPositionState && du && isFinite(du)) {
+      try { navigator.mediaSession.setPositionState({ duration: du, position: Math.min(ct, du), playbackRate: 1 }); } catch (e) {}
+    }
+  }
+  function spUi() {
+    renderMini(); updateMediaSP();
+    var pp = document.getElementById('npPlay'); if (pp) pp.innerHTML = ic(SP.el.paused ? 'play' : 'pause', 28);
+    if (A.view === 'now' && SP.active && document.getElementById('npTitle') && +document.getElementById('npTitle').dataset.k !== SP.idx) viewNow();
+  }
+  function updateMediaSP() {
+    if (!navigator.mediaSession || !SP.active) return;
+    var t = SP.q[SP.idx];
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: Q.surahName(t.s) + ' · ' + Q.surahAr(t.s), artist: t.rn, album: SP.title || 'Hifz',
+        artwork: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' }] });
+      navigator.mediaSession.playbackState = SP.el.paused ? 'paused' : 'playing';
+    } catch (e) {}
+  }
+
+  // Mini-lecteur fixe (verset par verset OU sourate complète) + contrôles écran verrouillé
   var mini = document.createElement('div'); mini.id = 'mini'; mini.hidden = true; document.body.appendChild(mini);
   mini.addEventListener('click', safe('Lecteur', function (e) {
     var b = e.target.closest('[data-m]'); if (!b) return;
     var m = b.dataset.m;
+    if (SP.active) {
+      if (m === 'pp') spToggle(); else if (m === 'prev') spNext(-1); else if (m === 'next') spNext(1); else if (m === 'stop') spStop();
+      else if (m === 'open') location.hash = '#/listen/now';
+      return;
+    }
     if (m === 'pp') togglePause(); else if (m === 'prev') jump(-1); else if (m === 'next') jump(1); else if (m === 'stop') stopAudio();
     else if (m === 'open' && P.playing) { var it = P.plan[P.idx]; location.hash = '#/read/' + it.s + '/' + it.a; }
   }));
   function renderMini() {
-    var on = P.playing && Store.data;
-    mini.hidden = !on; document.body.classList.toggle('has-mini', !!on);
+    var sp = SP.active && Store.data, on = sp || (P.playing && Store.data);
+    mini.hidden = !on || A.view === 'now'; document.body.classList.toggle('has-mini', !!on && A.view !== 'now');
     if (!on) return;
-    var it = P.plan[P.idx];
-    mini.innerHTML = '<div class="in"><button class="mtitle" data-m="open" aria-label="Ouvrir le texte"><b>' + esc(Q.surahName(it.s)) + ' · verset ' + it.a + '</b>' +
-      '<span>' + esc(reciterName(itemRec(it))) + (P.plan.length > 1 ? ' · ' + (P.idx + 1) + '/' + P.plan.length : '') + '</span></button>' +
+    var title, sub, paused;
+    if (sp) { var t = SP.q[SP.idx]; title = Q.surahName(t.s); sub = t.rn + (SP.q.length > 1 ? ' · ' + (SP.idx + 1) + '/' + SP.q.length : ''); paused = SP.el.paused; }
+    else { var it = P.plan[P.idx]; title = Q.surahName(it.s) + ' · verset ' + it.a; sub = reciterName(itemRec(it)) + (P.plan.length > 1 ? ' · ' + (P.idx + 1) + '/' + P.plan.length : ''); paused = P.paused; }
+    mini.innerHTML = '<div class="in">' + (sp ? '<div class="mbar"><i id="miniBar"></i></div>' : '') +
+      '<button class="mtitle" data-m="open" aria-label="Ouvrir"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></button>' +
       '<button class="iconbtn sm" data-m="prev" aria-label="Précédent">' + ic('back', 16) + '</button>' +
-      '<button class="iconbtn" data-m="pp" aria-label="' + (P.paused ? 'Lecture' : 'Pause') + '" style="background:#D9B26F;color:#1A1408;border:0">' + ic(P.paused ? 'play' : 'pause', 18) + '</button>' +
+      '<button class="iconbtn" data-m="pp" aria-label="' + (paused ? 'Lecture' : 'Pause') + '" style="background:#D9B26F;color:#1A1408;border:0">' + ic(paused ? 'play' : 'pause', 18) + '</button>' +
       '<button class="iconbtn sm" data-m="next" aria-label="Suivant">' + ic('next', 16) + '</button>' +
       '<button class="iconbtn sm" data-m="stop" aria-label="Arrêter">' + ic('x', 15) + '</button></div>';
+    if (sp) spTick();
   }
   function updateMedia() {
     if (!navigator.mediaSession || !P.playing) return;
@@ -531,11 +699,286 @@
   }
   if (navigator.mediaSession) {
     var ms = navigator.mediaSession, act = function (n, f) { try { ms.setActionHandler(n, f); } catch (e) {} };
-    act('play', function () { if (P.paused) togglePause(); });
-    act('pause', function () { if (!P.paused) togglePause(); });
-    act('previoustrack', function () { jump(-1); });
-    act('nexttrack', function () { jump(1); });
-    act('stop', stopAudio);
+    act('play', function () { if (SP.active) SP.el.play(); else if (P.paused) togglePause(); });
+    act('pause', function () { if (SP.active) SP.el.pause(); else if (!P.paused) togglePause(); });
+    act('previoustrack', function () { if (SP.active) spNext(-1); else jump(-1); });
+    act('nexttrack', function () { if (SP.active) spNext(1); else jump(1); });
+    act('stop', function () { if (SP.active) spStop(); else stopAudio(); });
+    act('seekto', function (d) { if (SP.active && d.seekTime != null) SP.el.currentTime = d.seekTime; });
+    act('seekbackward', function (d) { if (SP.active) SP.el.currentTime = Math.max(0, SP.el.currentTime - (d.seekOffset || 10)); });
+    act('seekforward', function (d) { if (SP.active) SP.el.currentTime = SP.el.currentTime + (d.seekOffset || 10); });
+  }
+
+  // Téléchargement de sourates complètes
+  function sdlList() { try { return JSON.parse(localStorage.getItem('hifz:surahdl') || '[]'); } catch (e) { return []; } }
+  function sdlSave(l) { localStorage.setItem('hifz:surahdl', JSON.stringify(l)); }
+  function isDl(t) { var k = trackKey(t); return sdlList().some(function (x) { return trackKey(x.t) === k; }); }
+  var SDL = { key: null, pct: 0 };
+  function downloadSurah(t, onProg) {
+    if (!window.caches) return Promise.reject(new Error('Ton navigateur ne permet pas le stockage hors-ligne'));
+    if (SDL.key) return Promise.reject(new Error('Un téléchargement est déjà en cours, attends qu\'il finisse'));
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    var url = trackUrl(t); SDL.key = trackKey(t); SDL.pct = 0;
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' sur ' + url);
+      var total = +r.headers.get('Content-Length') || 0;
+      if (!r.body || !r.body.getReader) return r.blob();
+      var reader = r.body.getReader(), chunks = [], got = 0;
+      function pump() {
+        return reader.read().then(function (x) {
+          if (x.done) return new Blob(chunks, { type: 'audio/mpeg' });
+          chunks.push(x.value); got += x.value.length;
+          if (total) { SDL.pct = Math.floor(got / total * 100); onProg(SDL.pct); }
+          return pump();
+        });
+      }
+      return pump();
+    }).then(function (blob) {
+      return caches.open(SURAH_CACHE).then(function (c) { return c.put(url, new Response(blob, { headers: { 'Content-Type': 'audio/mpeg' } })); }).then(function () {
+        var l = sdlList().filter(function (x) { return trackKey(x.t) !== trackKey(t); });
+        l.unshift({ t: t, bytes: blob.size, at: today() }); sdlSave(l); SDL.key = null;
+      });
+    }, function (e) { SDL.key = null; throw e; });
+  }
+  function deleteSurahDl(t) {
+    return caches.open(SURAH_CACHE).then(function (c) { return c.delete(trackUrl(t)); }).then(function () {
+      sdlSave(sdlList().filter(function (x) { return trackKey(x.t) !== trackKey(t); }));
+    });
+  }
+  function dlButton(t) {
+    var k = trackKey(t);
+    if (SDL.key === k) return '<button class="iconbtn sm" data-dl="' + esc(k) + '" aria-label="Téléchargement en cours" style="font-size:10px;font-weight:700;color:#D9B26F">' + SDL.pct + '%</button>';
+    if (isDl(t)) return '<button class="iconbtn sm" data-undl="' + esc(k) + '" aria-label="Téléchargé (toucher pour supprimer)" style="color:#4EC994">' + ic('check', 15) + '</button>';
+    return '<button class="iconbtn sm" data-dl="' + esc(k) + '" aria-label="Télécharger">' + ic('down', 15) + '</button>';
+  }
+  // branche les boutons ▶ / + / ⬇ d'une liste de pistes (tracks = tableau, index dans data-i)
+  function bindTracks(tracks, title, rerender) {
+    bind('[data-tp]', 'click', function (el) { spPlay(tracks, +el.dataset.tp, { title: title }); });
+    bind('[data-add]', 'click', function (el) { pickPlaylist(tracks[+el.dataset.add]); });
+    bind('[data-dl]', 'click', function (el) {
+      var t = tracks.filter(function (x) { return trackKey(x) === el.dataset.dl; })[0]; if (!t || SDL.key) return;
+      el.textContent = '0%';
+      downloadSurah(t, function (p) { el.textContent = p + '%'; }).then(function () { toast('Téléchargé : ' + Q.surahName(t.s)); rerender(); })
+        .catch(function (e) { showError('Téléchargement', e); rerender(); });
+    });
+    bind('[data-undl]', 'click', function (el) {
+      var t = tracks.filter(function (x) { return trackKey(x) === el.dataset.undl; })[0]; if (!t) return;
+      if (!confirm('Supprimer ' + Q.surahName(t.s) + ' (' + t.rn + ') de l\'appareil ?')) return;
+      deleteSurahDl(t).then(rerender).catch(function (e) { showError('Suppression', e); });
+    });
+  }
+  function trackRow(t, i, extra) {
+    var playing = SP.active && trackKey(SP.q[SP.idx]) === trackKey(t);
+    var pos = LS().pos[trackKey(t)];
+    return '<div class="card row track' + (playing ? ' active' : '') + '" style="padding:8px 10px 8px 12px;gap:10px">' +
+      '<button class="tmain" data-tp="' + i + '"><span class="tnum">' + t.s + '</span><span style="min-width:0;flex:1"><b>' + esc(Q.surahName(t.s)) + '</b>' +
+      '<span class="muted xs">' + esc(t.rn) + ' · ' + Q.surahLen(t.s) + ' v.' + (pos ? ' · reprise ' + fmtT(pos) : '') + '</span></span>' +
+      '<span class="ar-name" style="font-size:19px">' + esc(Q.surahAr(t.s)) + '</span></button>' +
+      (extra || '') + '<button class="iconbtn sm" data-add="' + i + '" aria-label="Ajouter à une playlist">' + ic('plus', 15) + '</button>' + dlButton(t) + '</div>';
+  }
+  function pickPlaylist(t) {
+    var l = LS(), old = document.getElementById('sheet'); if (old) old.remove();
+    var sh = document.createElement('div'); sh.id = 'sheet';
+    sh.innerHTML = '<div class="sheet-in"><div class="row between"><h2>Ajouter « ' + esc(Q.surahName(t.s)) + ' » à…</h2><button class="iconbtn sm" data-x="1" aria-label="Fermer">' + ic('x', 15) + '</button></div>' +
+      l.playlists.map(function (p, i) { return '<button class="btn ghost block" data-pl="' + i + '" style="justify-content:flex-start">' + esc(p.name) + ' <span class="muted small">· ' + p.items.length + '</span></button>'; }).join('') +
+      '<button class="btn block" data-new="1">' + ic('plus', 16) + ' Nouvelle playlist</button></div>';
+    document.body.appendChild(sh);
+    sh.addEventListener('click', safe('Playlist', function (e) {
+      if (e.target === sh || e.target.closest('[data-x]')) { sh.remove(); return; }
+      var b = e.target.closest('[data-pl],[data-new]'); if (!b) return;
+      var p;
+      if (b.dataset.new) {
+        var name = prompt('Nom de la playlist :', 'Ma playlist'); if (!name) return;
+        p = { id: 'p' + Date.now(), name: name.trim().slice(0, 40), items: [] }; l.playlists.push(p);
+      } else p = l.playlists[+b.dataset.pl];
+      p.items.push(t); Store.save(); sh.remove(); toast('Ajouté à « ' + p.name + ' »');
+    }));
+  }
+  function listenTabs() { return '<div class="seg"><button data-go="#/read">Lire</button><button class="on" data-go="#/listen">Écouter</button></div>'; }
+
+  function viewListenHome() {
+    var l = LS();
+    var draw = function () {
+      var h = '<div class="page">' + listenTabs() + '<h1>Écouter le Coran</h1>';
+      if (l.last) {
+        var lt = l.last, lp = l.pos[trackKey(lt)];
+        h += '<button class="card link alt" id="resume" style="text-align:left;width:100%"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('play', 22, '#D9B26F') + '</div>' +
+          '<div style="flex:1;min-width:0"><div class="muted small">' + (lp ? 'Reprendre à ' + fmtT(lp) : 'Réécouter') + '</div><div style="font-weight:600;margin-top:2px">' + esc(Q.surahName(lt.s)) + ' · ' + esc(lt.rn) + '</div></div>' +
+          '<div class="ar-name" style="font-size:22px">' + esc(Q.surahAr(lt.s)) + '</div></button>';
+      }
+      h += '<div class="row between"><h2>Récitateurs favoris</h2><a href="#/listen/reciters" class="small">Tous les récitateurs ›</a></div><div class="rc-grid">' +
+        l.fav.map(function (id) {
+          var r = rcById(id), name = r ? r.name : (NICE[id] || 'Récitateur ' + id);
+          return '<a class="rc-card" href="#/listen/r/' + id + '">' + avatar(name, 54) + '<b>' + esc(name) + '</b>' + (r && r.ar ? '<span class="ar-name" style="font-size:14px">' + esc(r.ar) + '</span>' : '') + '</a>';
+        }).join('') + '</div>';
+      h += '<div class="row between"><h2>Mes playlists</h2><button class="btn sm ghost" id="newPl">' + ic('plus', 15) + ' Nouvelle</button></div>';
+      if (!l.playlists.length) h += '<div class="muted small">Crée une playlist, puis ajoute des sourates avec le bouton + depuis la page d\'un récitateur.</div>';
+      l.playlists.forEach(function (p) {
+        h += '<a class="card row" href="#/listen/p/' + p.id + '" style="text-decoration:none;color:inherit;padding:10px 14px"><div class="icon-box" style="background:#24332B">' + ic('list', 20, '#D9B26F') + '</div>' +
+          '<div style="flex:1"><b style="font-size:14px">' + esc(p.name) + '</b><div class="muted xs">' + p.items.length + ' sourate' + (p.items.length > 1 ? 's' : '') + '</div></div>' + ic('next', 16, '#A3B1A9') + '</a>';
+      });
+      var dl = sdlList();
+      if (dl.length) {
+        var tot = dl.reduce(function (a, x) { return a + (x.bytes || 0); }, 0);
+        h += '<div class="row between"><h2>Téléchargées</h2><span class="muted small">' + fmtMB(tot) + '</span></div><div class="col" style="gap:6px" id="dlRows">' +
+          dl.map(function (x, i) { return trackRow(x.t, i); }).join('') + '</div>';
+      }
+      if (l.recent.length) h += '<h2>Écoutées récemment</h2><div class="col" style="gap:6px" id="recRows">' + l.recent.slice(0, 6).map(function (t, i) { return trackRow(t, 'r' + i); }).join('') + '</div>';
+      h += '<a class="btn ghost block" href="#/listen/portions">' + ic('down', 16) + ' Portions verset par verset (hors-ligne)</a>' +
+        '<div class="muted xs" style="text-align:center">Sourates complètes : mp3quran.net · Une sourate = un fichier, donc aucune coupure.</div></div>';
+      mount(h, 'read');
+      bind('[data-go]', 'click', function (el) { location.hash = el.dataset.go; });
+      bind('#resume', 'click', function () { spPlay([l.last], 0, { resume: true }); });
+      bind('#newPl', 'click', function () {
+        var name = prompt('Nom de la playlist :', 'Ma playlist'); if (!name) return;
+        var p = { id: 'p' + Date.now(), name: name.trim().slice(0, 40), items: [] }; l.playlists.push(p); Store.save(); location.hash = '#/listen/p/' + p.id;
+      });
+      var dlT = sdlList().map(function (x) { return x.t; });
+      // les deux listes ont leurs propres index : on branche chacune sur son tableau
+      var recT = l.recent.slice(0, 6);
+      $app.querySelectorAll('#recRows [data-tp]').forEach(function (b) { b.dataset.tp = b.dataset.tp.replace('r', ''); b.dataset.list = 'rec'; });
+      $app.querySelectorAll('#recRows [data-add]').forEach(function (b) { b.dataset.add = b.dataset.add.replace('r', ''); b.dataset.list = 'rec'; });
+      bind('[data-tp]', 'click', function (el) { var arr = el.dataset.list === 'rec' ? recT : dlT; spPlay(arr, +el.dataset.tp, { title: el.dataset.list === 'rec' ? 'Récents' : 'Téléchargées', resume: true }); });
+      bind('[data-add]', 'click', function (el) { var arr = el.dataset.list === 'rec' ? recT : dlT; pickPlaylist(arr[+el.dataset.add]); });
+      var all = dlT.concat(recT);
+      bind('[data-dl]', 'click', function (el) {
+        var t = all.filter(function (x) { return trackKey(x) === el.dataset.dl; })[0]; if (!t || SDL.key) return;
+        downloadSurah(t, function (p) { el.textContent = p + '%'; }).then(function () { toast('Téléchargé'); draw(); }).catch(function (e) { showError('Téléchargement', e); draw(); });
+      });
+      bind('[data-undl]', 'click', function (el) {
+        var t = all.filter(function (x) { return trackKey(x) === el.dataset.undl; })[0]; if (!t) return;
+        if (!confirm('Supprimer ' + Q.surahName(t.s) + ' (' + t.rn + ') de l\'appareil ?')) return;
+        deleteSurahDl(t).then(draw).catch(function (e) { showError('Suppression', e); });
+      });
+    };
+    draw();
+    if (!RC) loadReciters().then(function () { if (A.view === 'listen') draw(); }).catch(function (e) { showError('Récitateurs (connexion ?)', e); });
+  }
+
+  function viewReciters() {
+    mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a><h1 style="font-size:21px">Récitateurs</h1></div><div class="empty">Chargement de la liste…</div></div>', 'read');
+    loadReciters().then(function (list) {
+      if (A.view !== 'reciters') return;
+      var l = LS();
+      var h = '<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a><h1 style="font-size:21px">Récitateurs <span class="muted" style="font-size:14px">(' + list.length + ')</span></h1></div>' +
+        '<input type="text" id="rcSearch" placeholder="Chercher (ex. Abkar, Maher, القطامي)…"><div class="col" style="gap:6px" id="rcList">' +
+        list.map(function (r) {
+          var fav = l.fav.indexOf(r.id) >= 0, m = defMoshaf(r);
+          return '<div class="card row" data-q="' + esc((r.name + ' ' + r.ar).toLowerCase()) + '" style="padding:8px 10px;gap:10px">' +
+            '<a href="#/listen/r/' + r.id + '" class="row" style="flex:1;min-width:0;text-decoration:none;color:inherit;gap:10px">' + avatar(r.name, 40) +
+            '<span style="min-width:0"><b style="font-size:14px;display:block">' + esc(r.name) + '</b><span class="muted xs">' + esc(r.ar) + ' · ' + m.list.length + ' sourates</span></span></a>' +
+            '<button class="iconbtn sm" data-fav="' + r.id + '" aria-label="' + (fav ? 'Retirer des favoris' : 'Ajouter aux favoris') + '" style="color:' + (fav ? '#D9B26F' : '#A3B1A9') + '">' + ic(fav ? 'heartf' : 'heart', 16) + '</button></div>';
+        }).join('') + '</div></div>';
+      mount(h, 'read');
+      bind('#rcSearch', 'input', function (el) {
+        var q = el.value.trim().toLowerCase();
+        $app.querySelectorAll('#rcList [data-q]').forEach(function (c) { c.style.display = !q || c.dataset.q.indexOf(q) >= 0 ? '' : 'none'; });
+      });
+      bind('[data-fav]', 'click', function (el) {
+        var id = +el.dataset.fav, i = l.fav.indexOf(id);
+        if (i >= 0) l.fav.splice(i, 1); else l.fav.push(id);
+        Store.save(); var on = i < 0;
+        el.style.color = on ? '#D9B26F' : '#A3B1A9'; el.innerHTML = ic(on ? 'heartf' : 'heart', 16); toast(on ? 'Ajouté aux favoris' : 'Retiré des favoris');
+      });
+    }).catch(function (e) { showError('Récitateurs (connexion ?)', e); });
+  }
+
+  function viewReciter(rid) {
+    mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div><div class="empty">Chargement…</div></div>', 'read');
+    loadReciters().then(function () {
+      if (A.view !== 'r:' + rid) return;
+      var r = rcById(rid); if (!r) { showError('Récitateur', { message: 'Introuvable (id ' + rid + ')' }); return; }
+      var draw = function () {
+        var m = moshafFor(r), l = LS(), fav = l.fav.indexOf(r.id) >= 0;
+        var tracks = m.list.slice().sort(function (a, b) { return a - b; }).map(function (s) { return mkTrack(r, m, s); });
+        var h = '<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div>' +
+          '<div class="col" style="align-items:center;gap:8px;text-align:center">' + avatar(r.name, 88) + '<h1>' + esc(r.name) + '</h1>' +
+          (r.ar ? '<div class="ar-name" style="font-size:22px">' + esc(r.ar) + '</div>' : '') + '<div class="muted small">' + tracks.length + ' sourates</div></div>' +
+          (r.moshaf.length > 1 ? '<label class="field">Récitation<select id="msh">' + r.moshaf.map(function (x) { return '<option value="' + x.id + '"' + (x.id === m.id ? ' selected' : '') + '>' + esc(x.name) + ' (' + x.list.length + ')</option>'; }).join('') + '</select></label>' : '') +
+          '<div class="row"><button class="btn" id="playAllR" style="flex:1">' + ic('play', 16) + ' Tout lire</button><button class="btn ghost" id="shuf" style="flex:1">' + ic('shuffle', 16) + ' Aléatoire</button>' +
+          '<button class="iconbtn" id="favR" aria-label="Favori" style="color:' + (fav ? '#D9B26F' : '#A3B1A9') + '">' + ic(fav ? 'heartf' : 'heart', 18) + '</button></div>' +
+          '<input type="text" id="sSearch" placeholder="Chercher une sourate…"><div class="col" style="gap:6px" id="tList">' +
+          tracks.map(function (t, i) { return trackRow(t, i).replace('class="card row track', 'data-q="' + esc((t.s + ' ' + Q.surahName(t.s)).toLowerCase()) + '" class="card row track'); }).join('') + '</div></div>';
+        mount(h, 'read');
+        var title = r.name;
+        bindTracks(tracks, title, draw);
+        bind('#playAllR', 'click', function () { spPlay(tracks, 0, { title: title }); });
+        bind('#shuf', 'click', function () { spPlay(tracks, 0, { title: title + ' (aléatoire)', shuffle: true }); });
+        bind('#msh', 'change', function (el) { A.moshaf = A.moshaf || {}; A.moshaf[r.id] = +el.value; draw(); });
+        bind('#favR', 'click', function () { var i = l.fav.indexOf(r.id); if (i >= 0) l.fav.splice(i, 1); else l.fav.push(r.id); Store.save(); draw(); });
+        bind('#sSearch', 'input', function (el) {
+          var q = el.value.trim().toLowerCase().replace(/[^a-z0-9 ]/g, '');
+          $app.querySelectorAll('#tList [data-q]').forEach(function (c) { c.style.display = !q || c.dataset.q.replace(/[^a-z0-9 ]/g, '').indexOf(q) >= 0 ? '' : 'none'; });
+        });
+      };
+      draw();
+    }).catch(function (e) { showError('Récitateurs (connexion ?)', e); });
+  }
+
+  function viewPlaylist(pid) {
+    var l = LS(), p = l.playlists.filter(function (x) { return x.id === pid; })[0];
+    if (!p) { location.hash = '#/listen'; return; }
+    var draw = function () {
+      var h = '<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a>' +
+        '<h1 style="font-size:21px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">' + esc(p.name) + '</h1><button class="iconbtn sm" id="plRen" aria-label="Renommer">' + ic('edit', 15) + '</button></div>' +
+        '<div class="muted small">' + p.items.length + ' sourate' + (p.items.length > 1 ? 's' : '') + '</div>' +
+        '<div class="row"><button class="btn" id="plPlay" style="flex:1"' + (p.items.length ? '' : ' disabled') + '>' + ic('play', 16) + ' Lire</button><button class="btn ghost" id="plShuf" style="flex:1"' + (p.items.length ? '' : ' disabled') + '>' + ic('shuffle', 16) + ' Aléatoire</button></div>';
+      if (!p.items.length) h += '<div class="empty">Playlist vide.<br>Va sur un récitateur et appuie sur + à côté d\'une sourate.<br><a href="#/listen/reciters">Voir les récitateurs</a></div>';
+      h += '<div class="col" style="gap:6px">' + p.items.map(function (t, i) {
+        return trackRow(t, i, '<button class="iconbtn sm" data-up="' + i + '" aria-label="Monter"' + (i ? '' : ' disabled') + '>' + ic('up', 14) + '</button>' +
+          '<button class="iconbtn sm" data-rm="' + i + '" aria-label="Retirer">' + ic('x', 14) + '</button>').replace('<button class="iconbtn sm" data-add="' + i + '" aria-label="Ajouter à une playlist">' + ic('plus', 15) + '</button>', '');
+      }).join('') + '</div><button class="btn ghost block" id="plDel" style="color:#E8A08F">Supprimer la playlist</button></div>';
+      mount(h, 'read');
+      bindTracks(p.items, p.name, draw);
+      bind('#plPlay', 'click', function () { spPlay(p.items, 0, { title: p.name }); });
+      bind('#plShuf', 'click', function () { spPlay(p.items, 0, { title: p.name, shuffle: true }); });
+      bind('[data-up]', 'click', function (el) { var i = +el.dataset.up; if (!i) return; var z = p.items[i]; p.items[i] = p.items[i - 1]; p.items[i - 1] = z; Store.save(); draw(); });
+      bind('[data-rm]', 'click', function (el) { p.items.splice(+el.dataset.rm, 1); Store.save(); draw(); });
+      bind('#plRen', 'click', function () { var n = prompt('Nouveau nom :', p.name); if (n) { p.name = n.trim().slice(0, 40); Store.save(); draw(); } });
+      bind('#plDel', 'click', function () { if (!confirm('Supprimer la playlist « ' + p.name + ' » ?')) return; l.playlists = l.playlists.filter(function (x) { return x !== p; }); Store.save(); location.hash = '#/listen'; });
+    };
+    draw();
+  }
+
+  function viewNow() {
+    if (!SP.active) {
+      mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div><div class="empty">Rien en cours de lecture.<br><a href="#/listen">Choisir une sourate</a></div></div>', 'read');
+      return;
+    }
+    var t = SP.q[SP.idx], rep = { off: 'Répéter : non', all: 'Répéter : tout', one: 'Répéter : cette sourate' }[SP.repeat];
+    var h = '<div class="page now"><div class="row between"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('down', 20) + '</a><span class="muted small">' + esc(SP.title || 'En cours') + '</span><span style="width:44px"></span></div>' +
+      '<div class="now-art"><div class="ar-name" style="font-size:46px;line-height:1.3">' + esc(Q.surahAr(t.s)) + '</div><div class="muted small">Sourate ' + t.s + ' · ' + Q.surahLen(t.s) + ' versets</div></div>' +
+      '<div><div id="npTitle" data-k="' + SP.idx + '" style="font-size:22px;font-weight:700">' + esc(Q.surahName(t.s)) + '</div><div class="muted">' + esc(t.rn) + '</div></div>' +
+      '<div class="col" style="gap:4px"><input type="range" id="npSeek" min="0" max="0" value="0" aria-label="Position">' +
+      '<div class="row between muted xs"><span id="npCur">0:00</span><span id="npDur">--:--</span></div></div>' +
+      '<div class="row" style="justify-content:space-between;align-items:center">' +
+      '<button class="iconbtn" id="npBack" aria-label="Reculer de 10 s">-10</button>' +
+      '<button class="iconbtn" id="npPrev" aria-label="Précédent">' + ic('back', 22) + '</button>' +
+      '<button class="iconbtn" id="npPlay" aria-label="Lecture / pause" style="width:72px;height:72px;border-radius:50%;background:#D9B26F;color:#1A1408;border:0">' + ic(SP.el.paused ? 'play' : 'pause', 28) + '</button>' +
+      '<button class="iconbtn" id="npNext" aria-label="Suivant">' + ic('next', 22) + '</button>' +
+      '<button class="iconbtn" id="npFwd" aria-label="Avancer de 10 s">+10</button></div>' +
+      '<div class="row wrap" style="justify-content:center;gap:8px"><button class="btn sm ghost" id="npRep">' + ic('review', 14) + ' ' + rep + '</button>' +
+      '<button class="btn sm ghost" id="npAdd">' + ic('plus', 14) + ' Playlist</button>' +
+      '<a class="btn sm ghost" href="#/read/' + t.s + '/1">' + ic('book', 14) + ' Texte</a></div>';
+    if (SP.q.length > 1) {
+      h += '<h2>File d\'attente</h2><div class="col" style="gap:6px">' + SP.q.map(function (x, i) {
+        return '<button class="card row qrow' + (i === SP.idx ? ' active' : '') + '" data-qi="' + i + '" style="padding:8px 12px;text-align:left;width:100%"><span class="tnum">' + (i + 1) + '</span><span style="flex:1;min-width:0"><b style="font-size:14px">' + esc(Q.surahName(x.s)) + '</b><span class="muted xs" style="display:block">' + esc(x.rn) + '</span></span>' + (i === SP.idx ? ic('pause', 14, '#D9B26F') : '') + '</button>';
+      }).join('') + '</div>';
+    }
+    h += '</div>';
+    mount(h, null);
+    renderMini(); spTick();
+    var sk = document.getElementById('npSeek');
+    sk.addEventListener('input', function () { sk.dataset.drag = '1'; document.getElementById('npCur').textContent = fmtT(+sk.value); });
+    sk.addEventListener('change', function () { delete sk.dataset.drag; SP.el.currentTime = +sk.value; });
+    bind('#npPlay', 'click', spToggle);
+    bind('#npPrev', 'click', function () { spNext(-1); });
+    bind('#npNext', 'click', function () { spNext(1); });
+    bind('#npBack', 'click', function () { SP.el.currentTime = Math.max(0, SP.el.currentTime - 10); });
+    bind('#npFwd', 'click', function () { SP.el.currentTime = Math.min(SP.el.duration || 0, SP.el.currentTime + 10); });
+    bind('#npRep', 'click', function () { SP.repeat = { off: 'all', all: 'one', one: 'off' }[SP.repeat]; viewNow(); });
+    bind('#npAdd', 'click', function () { pickPlaylist(SP.q[SP.idx]); });
+    bind('[data-qi]', 'click', function (el) { spSavePos(); SP.idx = +el.dataset.qi; spLoad(true); viewNow(); });
   }
 
   // ---------- téléchargements hors-ligne ----------
@@ -583,7 +1026,7 @@
   function fmtMB(b) { return (b / 1048576).toFixed(b > 104857600 ? 0 : 1).replace('.', ',') + ' Mo'; }
   function viewListen() {
     var l = dlList(), s0 = A.dlS || 67, len0 = Q.surahLen(s0);
-    var h = '<div class="page"><div class="seg"><button data-go="#/read">Lire</button><button class="on">Écouter hors-ligne</button></div>' +
+    var h = '<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a><h1 style="font-size:20px">Portions verset par verset</h1></div>' +
       '<div class="card col"><h2>Télécharger pour écouter hors-ligne</h2>' +
       '<label class="field">Sourate<select id="dlS">' + (function () { var o = ''; for (var s = 1; s <= 114; s++) o += '<option value="' + s + '"' + (s === s0 ? ' selected' : '') + '>' + s + ' · ' + esc(Q.surahName(s)) + ' (' + Q.surahLen(s) + ' v.)</option>'; return o; })() + '</select></label>' +
       '<div class="row wrap" style="gap:8px"><span class="small muted">Versets</span><input class="mini" type="number" id="dlF" min="1" max="' + len0 + '" value="1"><span class="small muted">à</span><input class="mini" type="number" id="dlT" min="1" max="' + len0 + '" value="' + len0 + '"></div>' +
@@ -817,7 +1260,7 @@
     for (var i = 0; i < 7; i++) { var x = L[addDays(t, -i)]; if (x) week += x.rd || 0; }
     Object.keys(rd.counts).forEach(function (s) { rd.counts[s].forEach(function (n) { total += n; }); });
     var kp = k.total / Q.N * 100;
-    var h = '<div class="page"><div class="seg"><button class="on">Lire</button><button data-go="#/listen">Écouter hors-ligne</button></div><h1>Lire le Coran</h1>';
+    var h = '<div class="page"><div class="seg"><button class="on">Lire</button><button data-go="#/listen">Écouter</button></div><h1>Lire le Coran</h1>';
     if (rd.last) {
       h += '<a class="card link alt" href="#/read/' + rd.last.s + '/' + rd.last.a + '"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('book', 22, '#D9B26F') + '</div>' +
         '<div style="flex:1"><div class="muted small">Reprendre là où tu t\'es arrêté · ' + esc(fmtDate(rd.last.at)) + '</div><div style="font-weight:600;margin-top:2px">' + esc(Q.surahName(rd.last.s)) + ' · verset ' + rd.last.a + '</div></div>' +
@@ -1035,7 +1478,7 @@
       '<div class="card col"><h2>Activité</h2>' + heatmap() + '</div>' +
       '<div class="card col"><h2>Données</h2><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label>' +
       '<button class="btn sm ghost" id="pReset" style="color:#E8A08F">Tout remettre à zéro</button></div></div>' +
-      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 6 (lecteur de la v4)</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
+      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 7 (Écouter : sourates complètes)</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
       '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
       (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
     mount(h, 'user');
@@ -1074,7 +1517,7 @@
 
   // ---------- routeur ----------
   function route() {
-    if (!Store.data) { stopAudio(); A.view = 'auth'; viewAuth(); return; }
+    if (!Store.data) { stopAudio(); spStop(); A.view = 'auth'; viewAuth(); return; }
     if (!A.arr) rebuildArr();
     var parts = (location.hash || '#/home').slice(2).split('/');
     var v = parts[0] || 'home';
@@ -1086,7 +1529,15 @@
         if (parts[1]) { A.view = 'read:' + (+parts[1]); viewReader(+parts[1], +parts[2] || 1); }
         else { A.view = 'read'; viewReadHome(); }
       }
-      else if (v === 'listen') { A.view = 'listen'; viewListen(); }
+      else if (v === 'listen') {
+        var sub = parts[1] || '';
+        if (sub === 'reciters') { A.view = 'reciters'; viewReciters(); }
+        else if (sub === 'r') { A.view = 'r:' + (+parts[2]); viewReciter(+parts[2]); }
+        else if (sub === 'p') { A.view = 'p:' + parts[2]; viewPlaylist(parts[2]); }
+        else if (sub === 'now') { A.view = 'now'; viewNow(); }
+        else if (sub === 'portions') { A.view = 'portions'; viewListen(); }
+        else { A.view = 'listen'; viewListenHome(); }
+      }
       else if (v === 'map') { A.view = 'map'; viewMap(); }
       else if (v === 'goal') { A.view = 'goal'; viewGoal(); }
       else if (v === 'review') { A.view = 'review'; viewReview(); }
