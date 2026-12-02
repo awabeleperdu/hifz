@@ -110,7 +110,7 @@
   // ---------- progression ----------
   function rebuildArr() { A.arr = Q.toArray(D().progress); }
   function logAdd(key, n) {
-    var t = today(); var L = D().log[t] || (D().log[t] = { l: 0, r: 0 }); L[key] = (L[key] || 0) + n;
+    var t = today(); var L = D().log[t] || (D().log[t] = { l: 0, r: 0 }); L[key] = Math.round(((L[key] || 0) + n) * 10) / 10;
   }
   function firstFreeDue(counts, max) {
     var d = addDays(today(), 1);
@@ -119,12 +119,12 @@
   }
   // Change l'état d'une liste de versets (index globaux) et tient à jour révisions + journal
   function setStatus(list, val, opts) {
-    var arr = A.arr, d = D(), learned = 0, touched = {}, t = today();
+    var arr = A.arr, d = D(), learned = 0, learnedL = 0, touched = {}, t = today();
     var counts = {}; Object.keys(d.reviews).forEach(function (p) { var due = d.reviews[p].due; counts[due] = (counts[due] || 0) + 1; });
     list.forEach(function (gi) {
       var old = arr[gi]; if (old === val) return;
       arr[gi] = val; touched[Q.pageOf(gi)] = 1;
-      if (val === 2) learned++;
+      if (val === 2) { learned++; learnedL += Q.lines(gi); }
     });
     Object.keys(touched).forEach(function (p) {
       var r = Q.pageRange(+p), has = Q.count(arr, r[0], r[1], 2) > 0;
@@ -139,7 +139,7 @@
     });
     d.progress = Q.fromArray(arr);
     // une grosse plage d'un coup = ce que tu connaissais déjà : pas compté comme « appris aujourd'hui »
-    if (learned && !(opts && opts.nolog) && (list.length <= 20 || opts && opts.log)) logAdd('l', learned);
+    if (learned && !(opts && opts.nolog) && (list.length <= 20 || opts && opts.log)) { logAdd('l', learned); logAdd('ll', Math.round(learnedL * 10) / 10); }
     Store.save();
   }
 
@@ -172,15 +172,28 @@
   function goalInfo(goal) {
     var target = goalTarget(goal), arr = A.arr;
     var remaining = target.filter(function (gi) { return arr[gi] !== 2; });
-    var info = { total: target.length, remainingList: remaining, remaining: remaining.length, done: target.length - remaining.length };
-    if (goal.type === 'free') { info.per = Math.max(1, goal.perDay || 3); info.sessions = Math.ceil(info.remaining / info.per); }
+    var info = { total: target.length, remainingList: remaining, remaining: remaining.length, done: target.length - remaining.length,
+      totLines: Q.linesOf(target), remLines: Q.linesOf(remaining) };
+    // la charge se compte en LIGNES du mushaf (longueur réelle des versets), jamais en nombre de versets
+    if (goal.type === 'free') { info.lines = goalLines(goal); info.chunks = Q.split(remaining, info.lines); info.sessions = info.chunks.length; }
     else {
       info.sessions = Math.max(1, sessionsBetween(today(), goal.deadline, goal.days));
-      info.per = Math.max(1, Math.ceil(info.remaining / info.sessions));
+      info.lines = info.remLines / info.sessions;
+      info.chunks = Q.split(remaining, info.lines);
       info.late = goal.deadline < today();
     }
+    info.avgVerses = info.chunks.length ? Math.round(info.remaining / info.chunks.length) : 0;
     return info;
   }
+  // rythme libre : lignes par jour (anciens objectifs en versets/jour convertis, 1 verset ≈ 1,45 ligne en moyenne)
+  var LINE_CHOICES = [3, 5, 7, 10, 15, 30];
+  function goalLines(g) {
+    if (g.lines) return g.lines;
+    var v = (g.perDay || 3) * 1.45; // ancien objectif en versets/jour : choix le plus proche
+    return LINE_CHOICES.reduce(function (a, b) { return Math.abs(b - v) < Math.abs(a - v) ? b : a; });
+  }
+  // une séance d'un seul verset beaucoup plus long que prévu
+  function longVerse(list, target) { return list.length === 1 && Q.lines(list[0]) > Math.max(target * 1.5, 4); }
   function labelRange(list) { // [gi...] -> "Al-Qalam 29 – 31 · Al-Haqqa 1"
     var parts = [], cur = null;
     list.forEach(function (gi) {
@@ -197,16 +210,16 @@
     if (g.type !== 'free' && !g.days[wdIdx(t)]) return { rest: true };
     if (!g.today || g.today.date !== t) {
       var info = goalInfo(g);
-      g.today = { date: t, list: info.remainingList.slice(0, info.per) };
+      g.today = { date: t, list: info.chunks[0] || [], lines: Math.round(info.lines * 10) / 10 };
       Store.save();
     }
     var list = g.today.list, done = list.filter(function (gi) { return A.arr[gi] === 2; }).length;
-    return { list: list, done: done, finished: list.length > 0 && done === list.length, empty: list.length === 0 };
+    return { list: list, done: done, finished: list.length > 0 && done === list.length, empty: list.length === 0, lines: Q.linesOf(list), long: longVerse(list, g.today.lines || 7) };
   }
   function nextSessions(goal, n) {
-    var info = goalInfo(goal), q = info.remainingList, out = [], d = today(), k = 0;
-    for (var i = 0; i < 60 && out.length < n && k < q.length; i++) {
-      if (goal.type === 'free' || goal.days[wdIdx(d)]) { var part = q.slice(k, k + info.per); k += info.per; out.push({ date: d, label: labelRange(part) }); }
+    var info = goalInfo(goal), ch = info.chunks, out = [], d = today(), k = 0;
+    for (var i = 0; i < 60 && out.length < n && k < ch.length; i++) {
+      if (goal.type === 'free' || goal.days[wdIdx(d)]) { var part = ch[k++]; out.push({ date: d, label: labelRange(part), lines: Q.linesOf(part), long: longVerse(part, info.lines) }); }
       d = addDays(d, 1);
     }
     return out;
@@ -362,12 +375,13 @@
     } else if (portion.rest) {
       h += '<div class="card alt"><div style="font-weight:600">Jour de repos</div><div class="muted small">Pas de nouveau verset aujourd\'hui, profites-en pour réviser.</div></div>';
     } else if (portion.empty) {
-      h += '<div class="card alt"><div style="font-weight:600">Objectif atteint, ma shaa Allah</div><div class="muted small">Fixe-toi un nouvel objectif dans Programme.</div></div>';
+      h += '<div class="card alt"><div style="font-weight:600">Objectif atteint, ma shaa Allah</div><div class="muted small">Fixe-toi un nouvel objectif dans Apprendre › Objectif.</div></div>';
     } else {
       var first = Q.sa(portion.list[0]);
       h += '<div class="card alt col" style="gap:12px"><div class="row" style="gap:14px"><div class="icon-box" style="background:var(--gold-soft)">' + ic(portion.finished ? 'check' : 'plus', 22, 'var(--gold)') + '</div>' +
-        '<div style="flex:1"><div class="muted small">Nouveau · ' + portion.list.length + ' verset' + (portion.list.length > 1 ? 's' : '') + (portion.finished ? ' · fait ✓' : '') + '</div>' +
-        '<div style="font-weight:600;margin-top:2px">' + esc(labelRange(portion.list)) + '</div></div>' +
+        '<div style="flex:1"><div class="muted small">Nouveau · ' + Q.fmtLines(portion.lines) + ' · ' + portion.list.length + ' verset' + (portion.list.length > 1 ? 's' : '') + (portion.finished ? ' · fait ✓' : '') + '</div>' +
+        '<div style="font-weight:600;margin-top:2px">' + esc(labelRange(portion.list)) + '</div>' +
+        (portion.long && !portion.finished ? '<div class="muted xs" style="margin-top:4px">Verset long : prends 2 ou 3 jours s\'il le faut. Il restera ta leçon du jour tant que tu ne l\'as pas marqué appris.</div>' : '') + '</div>' +
         '<div class="ar-name" style="font-size:22px">' + esc(Q.surahAr(first[0])) + '</div></div>' +
         '<div class="row"><a class="btn sm ghost" style="flex:1" href="#/s/' + first[0] + '/' + first[1] + '">Ouvrir et écouter</a>' +
         (portion.finished ? '' : '<button class="btn sm" style="flex:1" id="learned">' + ic('check', 16) + ' J\'ai appris</button>') + '</div></div>';
@@ -386,7 +400,7 @@
       h += '<a class="card col" href="#/goal" style="text-decoration:none;color:inherit;gap:10px"><div class="row between"><div style="font-size:14px;font-weight:600">Objectif · ' + esc(goalTitle(d.goal)) + '</div>' +
         '<div style="font-size:13px;color:var(--gold);font-weight:600;white-space:nowrap">' + Math.round(gp) + ' %</div></div>' +
         '<div class="bar"><i style="width:' + gp + '%"></i></div>' +
-        '<div class="muted small">' + (gi.late ? 'Date dépassée : mets à jour ta date' : gi.remaining + ' versets restants · ' + gi.per + ' / séance') + '</div></a>';
+        '<div class="muted small">' + (gi.late ? 'Date dépassée : mets à jour ta date' : 'Reste ' + Q.fmtLines(gi.remLines) + ' · ' + Q.fmtLines(gi.lines) + ' par séance') + '</div></a>';
     }
     if (known) h += '<div class="stats3"><div class="stat"><span class="muted xs">Juz complets</span><b>' + st.juzDone + '<span class="muted" style="font-size:12px"> / 30</span></b></div>' +
       '<div class="stat"><span class="muted xs">Hizb complets</span><b>' + st.hizbDone + '<span class="muted" style="font-size:12px"> / 60</span></b></div>' +
@@ -402,7 +416,7 @@
     if (g.type === 'juz') return 'Juz ' + g.juz.slice().sort(function (a, b) { return a - b; }).join(', ') + (g.deadline ? ' avant le ' + fmtDate(g.deadline, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
     if (g.type === 'surahs') return Q.surahName(Math.min(g.from, g.to)) + ' → ' + Q.surahName(Math.max(g.from, g.to));
     if (g.type === 'all') return 'Coran complet';
-    return 'À mon rythme · ' + (+g.perDay || 0) + ' v./jour';
+    return 'À mon rythme · ' + Q.fmtLines(goalLines(g)).replace('≈ ', '') + ' / jour';
   }
 
   // ---------- carte ----------
@@ -1755,7 +1769,8 @@
     var mem = new Array(90), cur = st.mem;
     for (i = 89; i >= 0; i--) { mem[i] = Math.max(0, cur); cur -= (L[days[i]] && L[days[i]].l) || 0; }
     var l28 = 0, r28 = 0, rd28 = 0;
-    for (i = 0; i < 28; i++) { var x = L[addDays(t0, -i)]; if (x) { l28 += x.l || 0; r28 += x.r || 0; rd28 += x.rd || 0; } }
+    // lignes apprises (les anciens jours sans ce chiffre : 1 verset ≈ 1,45 ligne)
+    for (i = 0; i < 28; i++) { var x = L[addDays(t0, -i)]; if (x) { l28 += x.ll != null ? x.ll : (x.l || 0) * 1.45; r28 += x.r || 0; rd28 += x.rd || 0; } }
     var rate = l28 / 28;
     var ds = Object.keys(L).sort(), best = 0, run = 0, prev = null;
     ds.forEach(function (d) { var a = L[d]; if (!a || !((a.l || 0) + (a.r || 0) + (a.rd || 0))) return; run = prev && addDays(prev, 1) === d ? run + 1 : 1; prev = d; if (run > best) best = run; });
@@ -1763,6 +1778,7 @@
     var when = function (rem) {
       if (!rem) return 'terminé ✓';
       if (!rate) return 'pas encore de rythme (apprends quelques versets cette semaine)';
+      rem = Math.max(0, rem);
       var n = Math.ceil(rem / rate), d = addDays(t0, n);
       return fmtDate(d, { day: 'numeric', month: 'long', year: 'numeric' }) + ' <span class="muted">(' + (n > 365 ? (n / 365).toFixed(1).replace('.', ',') + ' ans' : n + ' jours') + ')</span>';
     };
@@ -1789,19 +1805,19 @@
     }
     var h = '<div class="page">' + learnTabs('stats') + '<h1>Statistiques</h1>' +
       '<div class="stats3"><div class="stat"><span class="muted xs">Mémorisés</span><b>' + st.mem + '<span class="muted" style="font-size:12px"> v.</span></b></div>' +
-      '<div class="stat"><span class="muted xs">Rythme (28 j)</span><b>' + (rate >= 10 ? Math.round(rate) : rate.toFixed(1).replace('.', ',')) + '<span class="muted" style="font-size:12px"> v./j</span></b></div>' +
+      '<div class="stat"><span class="muted xs">Rythme (28 j)</span><b>' + (rate >= 10 ? Math.round(rate) : rate.toFixed(1).replace('.', ',')) + '<span class="muted" style="font-size:12px"> lignes/j</span></b></div>' +
       '<div class="stat"><span class="muted xs">Meilleure série</span><b>' + best + '<span class="muted" style="font-size:12px"> j</span></b></div></div>' +
       '<div class="card col"><h2>Progression · 90 jours</h2>' + chart + '<div class="muted xs">Les sourates marquées d\'un coup (ce que tu connaissais déjà) comptent dans le point de départ.</div></div>' +
       '<div class="card col"><h2>À ce rythme…</h2>';
     var g = D().goal;
     if (g) {
       var gi = goalInfo(g);
-      h += '<div class="frow"><span>Objectif · ' + esc(goalTitle(g)) + '</span><b>' + when(gi.remaining) + '</b></div>';
-      if (g.deadline && gi.remaining && rate) { var nd = addDays(t0, Math.ceil(gi.remaining / rate)); h += '<div class="small" style="color:' + (nd <= g.deadline ? 'var(--green)' : 'var(--red-t)') + '">' + (nd <= g.deadline ? 'Tu es dans les temps pour le ' : 'Attention : en retard sur ta date du ') + esc(fmtDate(g.deadline, { day: 'numeric', month: 'long' })) + '</div>'; }
+      h += '<div class="frow"><span>Objectif · ' + esc(goalTitle(g)) + '</span><b>' + (gi.remaining ? when(gi.remLines) : when(0)) + '</b></div>';
+      if (g.deadline && gi.remaining && rate) { var nd = addDays(t0, Math.ceil(gi.remLines / rate)); h += '<div class="small" style="color:' + (nd <= g.deadline ? 'var(--green)' : 'var(--red-t)') + '">' + (nd <= g.deadline ? 'Tu es dans les temps pour le ' : 'Attention : en retard sur ta date du ') + esc(fmtDate(g.deadline, { day: 'numeric', month: 'long' })) + '</div>'; }
     }
-    var inProg = []; for (var j = 1; j <= 30; j++) { var jr = Q.rangePct(A.arr, Q.juzRange(j)); if (jr.mem && jr.mem < jr.tot) inProg.push({ j: j, p: jr.mem / jr.tot, rem: jr.tot - jr.mem }); }
+    var inProg = []; for (var j = 1; j <= 30; j++) { var jR = Q.juzRange(j), jr = Q.rangePct(A.arr, jR); if (jr.mem && jr.mem < jr.tot) { var jl = Q.linesRange(jR[0], jR[1]), jm = Q.linesMem(A.arr, jR[0], jR[1]); inProg.push({ j: j, p: jm / jl, rem: jl - jm }); } }
     inProg.sort(function (a, b) { return b.p - a.p; }).slice(0, 3).forEach(function (x) { h += '<div class="frow"><span>Juz ' + x.j + ' <span class="muted">(' + Math.round(x.p * 100) + ' %)</span></span><b>' + when(x.rem) + '</b></div>'; });
-    h += '<div class="frow"><span>Coran complet</span><b>' + when(Q.N - st.mem) + '</b></div></div>' +
+    h += '<div class="frow"><span>Coran complet</span><b>' + (st.mem >= Q.N ? when(0) : when(Q.linesRange(1, Q.N) - Q.linesMem(A.arr, 1, Q.N))) + '</b></div><div class="muted xs">Calculé sur la longueur réelle des versets (en lignes du mushaf), pas sur leur nombre.</div></div>' +
       '<div class="card col" style="gap:14px"><h2>Activité · 30 jours</h2>' + bars('l', 'var(--gold)', 'Versets appris') + bars('r', 'var(--green)', 'Pages révisées') + bars('rd', 'var(--blue)', 'Versets lus') + '</div>' +
       '<div class="stats3"><div class="stat"><span class="muted xs">Juz complets</span><b>' + st.juzDone + '</b></div><div class="stat"><span class="muted xs">Révisions</span><b>' + totR + '</b></div><div class="stat"><span class="muted xs">Khatmas</span><b>' + RD().khatma.n + '</b></div></div></div>';
     mount(h, 'learn');
@@ -1948,7 +1964,7 @@
 
   // ---------- objectif ----------
   function viewGoal() {
-    var g = A.draft || (A.draft = JSON.parse(JSON.stringify(D().goal || { type: 'juz', juz: [30], from: 78, to: 114, perDay: 3, order: 'end',
+    var g = A.draft || (A.draft = JSON.parse(JSON.stringify(D().goal || { type: 'juz', juz: [30], from: 78, to: 114, lines: 5, order: 'end',
       deadline: addDays(today(), 90), days: [true, true, true, true, true, false, false] })));
     if (!g.juz) g.juz = [30];
     var info = goalInfo(g), saved = !!D().goal;
@@ -1967,10 +1983,15 @@
       var opts = function (v) { var o = ''; for (var s = 1; s <= 114; s++) o += '<option value="' + s + '"' + (s === v ? ' selected' : '') + '>' + s + ' · ' + esc(Q.surahName(s)) + '</option>'; return o; };
       h += '<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><label class="field">De<select id="gFrom">' + opts(g.from) + '</select></label><label class="field">À<select id="gTo">' + opts(g.to) + '</select></label></div>';
     }
-    if (g.type === 'free') h += '<div class="muted small">Pas de date : tu choisis juste combien de versets par jour.</div>';
+    if (g.type === 'free') h += '<div class="muted small">Pas de date : tu choisis juste combien tu apprends par jour.</div>';
     h += sec(2, 'Dans quel ordre ?') + '<div class="col" style="gap:8px"><div class="seg">' +
       '<button data-order="end" class="' + (g.order === 'end' ? 'on' : '') + '">De la fin (An-Nās →)</button><button data-order="start" class="' + (g.order === 'start' ? 'on' : '') + '">Du début</button></div></div>';
-    if (g.type === 'free') h += sec(3, 'Combien par jour ?') + '<label class="field">Versets par jour<input type="number" id="gPer" min="1" max="100" value="' + (g.perDay || 3) + '"></label>';
+    if (g.type === 'free') {
+      var gl = goalLines(g);
+      h += sec(3, 'Combien par jour ?') + '<div class="chips">' + [[3, '3 lignes'], [5, '5 lignes'], [7, '½ page'], [10, '10 lignes'], [15, '1 page'], [30, '2 pages']].map(function (x) {
+        return '<button class="chip' + (gl === x[0] ? ' on' : '') + '" data-lines="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+        '<div class="muted xs">Une page du mushaf de Médine = 15 lignes. Les versets ne sont jamais coupés : la leçon s\'arrête à la fin d\'un verset.</div>';
+    }
     else h += sec(3, 'Pour quand ?') + '<label class="field">Je veux avoir fini avant le<input type="date" id="gDate" value="' + g.deadline + '" min="' + today() + '"></label>';
     if (g.type !== 'free') {
       h += sec(4, 'Quels jours tu apprends ?') + '<div class="col" style="gap:8px"><div class="grid" style="grid-template-columns:repeat(7,minmax(0,1fr))">' +
@@ -1978,14 +1999,18 @@
     }
     h += '<div class="card col" style="gap:8px;border-color:var(--gold)"><div class="muted small">Résultat</div>' +
       (info.remaining === 0 ? '<div style="font-weight:600">Tout est déjà mémorisé dans cet objectif ✓</div>' :
-        '<div class="row" style="align-items:baseline;gap:8px"><div style="font-size:34px;font-weight:700;color:var(--gold)">' + info.per + '</div><div style="font-weight:600">versets par séance</div></div>' +
-        '<div class="muted small" style="line-height:1.5">' + info.remaining + ' versets restants sur ' + info.total + ' · ' +
+        (function () {
+          var L = info.lines, big = L < 13.5 ? (L < 1 ? '< 1' : String(Math.round(L))) : String(Math.round(L / 15 * 2) / 2).replace('.5', ' ½'), unit = L < 13.5 ? (Math.round(L) > 1 ? 'lignes par séance' : 'ligne par séance') : (L >= 22.5 ? 'pages par séance' : 'page par séance');
+          return '<div class="row" style="align-items:baseline;gap:8px"><div style="font-size:34px;font-weight:700;color:var(--gold)">' + big + '</div><div style="font-weight:600">' + unit + '</div></div>' +
+            '<div class="muted small">soit ' + info.avgVerses + ' verset' + (info.avgVerses > 1 ? 's' : '') + ' en moyenne : moins dans les sourates aux longs versets, plus dans les courtes.</div>';
+        })() +
+        '<div class="muted small" style="line-height:1.5">Il te reste ' + Q.fmtLines(info.remLines).replace('≈ ', '≈ ') + ' (' + info.remaining + ' versets) · ' +
         (g.type === 'free' ? '≈ ' + info.sessions + ' jours pour finir' : info.sessions + ' séances d\'ici le ' + fmtDate(g.deadline, { day: 'numeric', month: 'long', year: 'numeric' })) +
-        '. Si tu rates un jour, le programme se recalcule tout seul.</div>' +
-        (info.per > 20 ? '<div class="small" style="color:var(--red-t)">C\'est beaucoup par séance : recule la date ou ajoute des jours.</div>' : '')) +
-      '<hr class="sep"><div class="row between muted small"><span>+ révision automatique</span><span>~' + (10 + info.per * 3) + ' min / séance</span></div></div>';
+        '. Les versets ne sont jamais coupés. Si tu rates un jour, le programme se recalcule tout seul.</div>' +
+        (info.lines > 15.5 ? '<div class="small" style="color:var(--red-t)">Plus d\'une page par séance, c\'est beaucoup : recule la date ou ajoute des jours.</div>' : '')) +
+      '<hr class="sep"><div class="row between muted small"><span>+ révision automatique</span><span>~' + Math.round(10 + info.lines * 3) + ' min / séance</span></div></div>';
     var ns = nextSessions(g, 3);
-    if (ns.length) h += '<h2>Prochaines séances</h2>' + ns.map(function (x) { return '<div class="card alt row" style="padding:10px 14px"><div class="muted small" style="width:70px">' + esc(fmtDate(x.date)) + '</div><div style="font-weight:600;font-size:14px;flex:1">' + esc(x.label) + '</div></div>'; }).join('');
+    if (ns.length) h += '<h2>Prochaines séances</h2>' + ns.map(function (x) { return '<div class="card alt row" style="padding:10px 14px"><div class="muted small" style="width:70px">' + esc(fmtDate(x.date)) + '</div><div style="flex:1"><div style="font-weight:600;font-size:14px">' + esc(x.label) + '</div><div class="muted xs">' + Q.fmtLines(x.lines) + (x.long ? ' · verset long, prends le temps qu\'il faut' : '') + '</div></div></div>'; }).join('');
     h += '<button class="btn block" id="gSave">' + (saved ? 'Mettre à jour l\'objectif' : 'Valider l\'objectif') + '</button>' +
       (saved ? '<button class="btn ghost block" id="gDel">Supprimer l\'objectif</button>' : '') + '</div>';
     mount(h, 'learn');
@@ -1997,9 +2022,9 @@
     bind('#gFrom', 'change', function (el) { g.from = +el.value; re(); });
     bind('#gTo', 'change', function (el) { g.to = +el.value; re(); });
     bind('#gDate', 'change', function (el) { if (el.value) { g.deadline = el.value < today() ? today() : el.value; re(); } });
-    bind('#gPer', 'change', function (el) { g.perDay = Math.max(1, Math.min(100, +el.value || 3)); re(); });
+    bind('[data-lines]', 'click', function (el) { g.lines = +el.dataset.lines; re(); });
     bind('#gSave', 'click', function () {
-      g.createdAt = g.createdAt || today(); delete g.today;
+      g.createdAt = g.createdAt || today(); delete g.today; if (g.type === 'free') g.lines = goalLines(g);
       D().goal = JSON.parse(JSON.stringify(g)); A.draft = null; Store.saveSoon(); toast('Objectif enregistré'); location.hash = '#/home';
     });
     bind('#gDel', 'click', function () { if (confirm('Supprimer ton objectif ?')) { D().goal = null; A.draft = null; Store.save(); viewGoal(); } });
@@ -2125,7 +2150,7 @@
           '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       } else if (cat === 'about') {
         h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
-          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 18 (corrections de sécurité et de fiabilité)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 19 (programme selon la longueur des versets)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
           '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
           '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
           (Store.mode === 'firebase' && !A.isAdmin ? '<a href="#/admin" class="muted xs" style="text-align:center">Accès administrateur</a>' : '');

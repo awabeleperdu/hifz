@@ -2,10 +2,10 @@
 // - fichiers de l'appli : réseau d'abord (pour toujours avoir la dernière version), copie de secours en cache
 // - Firebase SDK + polices Google : cache d'abord
 // - l'audio téléchargé est géré directement par l'appli (cache « hifz-audio-v1 »), pas ici
-var SHELL = 'hifz-shell-v18';
+var SHELL = 'hifz-shell-v19';
 var EXT = 'hifz-ext-v1';
-var FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'css/style.css?v=18',
-  'js/errors.js?v=18', 'js/firebase-config.js?v=18', 'js/data.js?v=18', 'js/quran.js?v=18', 'js/store.js?v=18', 'js/app.js?v=18'];
+var FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'css/style.css?v=19',
+  'js/errors.js?v=19', 'js/firebase-config.js?v=19', 'js/data.js?v=19', 'js/quran.js?v=19', 'js/store.js?v=19', 'js/app.js?v=19'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(SHELL).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));

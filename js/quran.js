@@ -18,6 +18,14 @@
   }
   function segRange(arr, n) { return [arr[n - 1], n < arr.length ? arr[n] - 1 : N]; }
 
+  // Longueur réelle de chaque verset, en lignes du mushaf de Médine (15 lignes = 1 page)
+  var LINES = new Float32Array(N + 1);
+  (function () {
+    var raw = (window.QWEIGHTS || '').split(','), lpl = window.QLPL || 36.7;
+    if (raw.length !== N) { for (var i = 1; i <= N; i++) LINES[i] = 604 * 15 / N; return; } // secours : longueur moyenne
+    for (var k = 0; k < N; k++) LINES[k + 1] = parseInt(raw[k], 16) / lpl;
+  })();
+
   var Q = {
     N: N, D: D, cum: cum, g: g, sa: sa,
     surahName: function (s) { return D.surahs[s - 1][1]; },
@@ -50,6 +58,48 @@
       }
       return out;
     },
+    lines: function (gi) { return LINES[gi]; },
+    linesOf: function (list) { var s = 0; for (var i = 0; i < list.length; i++) s += LINES[list[i]]; return s; },
+    linesRange: function (a, b) { var s = 0; for (var i = a; i <= b; i++) s += LINES[i]; return s; },
+    // lignes mémorisées dans une plage
+    linesMem: function (arr, a, b) { var s = 0; for (var i = a; i <= b; i++) if (arr[i] === 2) s += LINES[i]; return s; },
+    // Découpe une liste de versets (dans l'ordre d'apprentissage) en séances d'environ `target` lignes,
+    // comme dans les écoles coraniques : on ne coupe jamais un verset, une petite sourate s'apprend en entier
+    // (pas à cheval sur deux jours), un verset très long reste seul, et on ne laisse pas un bout minuscule à part.
+    split: function (list, target) {
+      target = Math.max(0.25, target);
+      // 1. unités : une petite sourate entière = 1 unité, sinon 1 verset = 1 unité
+      var units = [], i = 0;
+      while (i < list.length) {
+        var j = i + 1, s0 = sa(list[i])[0];
+        while (j < list.length && list[j] === list[j - 1] + 1 && sa(list[j])[0] === s0) j++;
+        var grp = list.slice(i, j), gl = Q.linesOf(grp);
+        if (gl <= target * 1.3) units.push({ v: grp, w: gl, s: s0, end: true });
+        else grp.forEach(function (gi, k) { units.push({ v: [gi], w: LINES[gi], s: s0, end: k === grp.length - 1 }); });
+        i = j;
+      }
+      // 2. on remplit chaque séance tant que ça rapproche de la cible ; on termine une sourate s'il n'en reste presque rien
+      var out = [], cur = [], tot = 0, last = null;
+      for (var u = 0; u < units.length; u++) {
+        var x = units[u];
+        var tail = 0, k2 = u; if (last && x.s === last.s && !last.end) { while (k2 < units.length && units[k2].s === last.s) { tail += units[k2].w; if (units[k2].end) break; k2++; } }
+        if (!cur.length || Math.abs(tot + x.w - target) <= Math.abs(tot - target) || (tail && tail < target / 3)) { cur.push(x); tot += x.w; last = x; continue; }
+        out.push({ u: cur, w: tot }); cur = [x]; tot = x.w; last = x;
+      }
+      if (cur.length) out.push({ u: cur, w: tot });
+      // 3. une séance minuscule rejoint la précédente si ça reste raisonnable
+      for (var m = out.length - 1; m > 0; m--) {
+        if (out[m].w < target * 0.35 && out[m - 1].w + out[m].w <= target * 1.5) { out[m - 1].u = out[m - 1].u.concat(out[m].u); out[m - 1].w += out[m].w; out.splice(m, 1); }
+      }
+      return out.map(function (se) { var v = []; se.u.forEach(function (x) { v = v.concat(x.v); }); return v; });
+    },
+    // « ≈ 7 lignes », « ≈ ½ page », « ≈ 1 page ½ »
+    fmtLines: function (x) {
+      if (x < 1) return 'moins d\'une ligne';
+      if (x < 13.5) { var l = Math.round(x); return '≈ ' + l + ' ligne' + (l > 1 ? 's' : '') + (l === 7 || l === 8 ? ' (½ page)' : ''); }
+      var p = Math.round(x / 15 * 2) / 2, ent = Math.floor(p);
+      return '≈ ' + (ent ? ent + ' page' + (ent > 1 ? 's' : '') : '') + (p % 1 ? (ent ? ' ½' : '½ page') : '');
+    },
     count: function (arr, a, b, val) { var n = 0; for (var i = a; i <= b; i++) if (arr[i] === val) n++; return n; },
 
     stats: function (arr) {
@@ -57,7 +107,7 @@
       for (var i = 1; i <= N; i++) { if (arr[i] === 2) mem++; else if (arr[i] === 1) cours++; }
       var pages = 0;
       for (var p = 1; p <= 604; p++) {
-        var r = Q.pageRange(p); pages += Q.count(arr, r[0], r[1], 2) / (r[1] - r[0] + 1);
+        var r = Q.pageRange(p), tl = Q.linesRange(r[0], r[1]); pages += tl ? Q.linesMem(arr, r[0], r[1]) / tl : 0;
       }
       var surahsDone = 0;
       for (var s = 1; s <= 114; s++) { var sr = Q.surahRange(s); if (Q.count(arr, sr[0], sr[1], 2) === sr[1] - sr[0] + 1) surahsDone++; }
