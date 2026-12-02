@@ -96,8 +96,16 @@
       { id: 'Husary_128kbps', name: 'Al-Husary' },
       { id: 'Husary_Muallim_128kbps', name: 'Al-Husary (mode enseignement)' },
       { id: 'Muhammad_Ayyoub_128kbps', name: 'Muhammad Ayyoub' },
-      { id: 'Abdullah_Basfar_192kbps', name: 'Abdullah Basfar' }
+      { id: 'Abdullah_Basfar_192kbps', name: 'Abdullah Basfar' },
+      // Warsh 'an Nafi' (numérotation identique à celle de l'appli)
+      { id: 'warsh/warsh_ibrahim_aldosary_128kbps', name: 'Ibrahim Ad-Dossari (Warsh)', r: 'warsh' },
+      { id: 'warsh/warsh_yassin_al_jazaery_64kbps', name: 'Yassin Al-Jazaïri (Warsh)', r: 'warsh' }
     ],
+    // récitateurs verset par verset de la lecture choisie (Qalun : aucun → on garde ceux en Hafs)
+    recitersFor: function (riw) {
+      var l = Q.RECITERS.filter(function (x) { return (x.r || 'hafs') === (riw || 'hafs'); });
+      return l.length ? l : Q.RECITERS.filter(function (x) { return !x.r; });
+    },
     // phonétique « à la française » à partir de la translittération anglaise (oo→ou, ee→î, aa→â, u→ou, sh→ch, j→dj)
     frTranslit: function (t) {
       var cap = function (m, r) { return m[0] === m[0].toUpperCase() && m[0] !== m[0].toLowerCase() ? r.charAt(0).toUpperCase() + r.slice(1) : r; };
@@ -116,7 +124,22 @@
     },
 
     // Texte : arabe (uthmani), traduction Hamidullah (celle de Mawaqit), phonétique
-    fetchSurah: function (s) {
+    // Warsh / Qalun : texte arabe de fawazahmed0/quran-api (numérotation alignée sur celle de l'appli), le reste (traduction, pages) d'alquran.cloud
+    fetchSurah: function (s, riw) {
+      if (riw === 'warsh' || riw === 'qalun') {
+        var k2 = 'qtext3:' + s + ':' + riw;
+        try { var c2 = localStorage.getItem(k2); if (c2) return Promise.resolve(JSON.parse(c2)); } catch (e) {}
+        var ed = riw === 'warsh' ? 'ara-quranwarsh' : 'ara-quranqaloon';
+        return Promise.all([Q.fetchSurah(s), fetch('https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/' + ed + '/' + s + '.json').then(function (r) {
+          if (!r.ok) throw new Error('Texte ' + riw + ' de la sourate ' + s + ' indisponible (HTTP ' + r.status + ')'); return r.json();
+        })]).then(function (res) {
+          var base = res[0], vs = res[1].chapter;
+          if (vs.length !== base.length) throw new Error('Texte ' + riw + ' : nombre de versets différent (' + vs.length + ' / ' + base.length + ')');
+          var out = base.map(function (v, i) { return { a: v.a, ar: vs[i].text, fr: v.fr, tr: '', page: v.page }; });
+          try { localStorage.setItem(k2, JSON.stringify(out)); } catch (e) {}
+          return out;
+        });
+      }
       var key = 'qtext3:' + s;
       try { var c = localStorage.getItem(key); if (c) return Promise.resolve(JSON.parse(c)); } catch (e) {}
       var url = 'https://api.alquran.cloud/v1/surah/' + s + '/editions/quran-uthmani,fr.hamidullah,en.transliteration';

@@ -507,6 +507,8 @@
     S().reciter = id; Store.save();
     if (P.playing) { P.plan.forEach(function (it) { delete it.rec; }); P.els[P.cur].pause(); P.pre = { idx: -1, url: null }; playCurrent(); }
   }
+  function RIW() { return (Store.data && S().riwaya) || 'hafs'; }
+  var RIW_NAME = { hafs: 'Hafs \'an \'Asim', warsh: 'Warsh \'an Nafi\'', qalun: 'Qalun \'an Nafi\'' };
   function reciterName(id) { var r = Q.RECITERS.filter(function (x) { return x.id === id; })[0]; return r ? r.name : id; }
 
   // ---------- Écouter : sourates complètes façon Spotify (source : mp3quran.net, gratuit, 244 récitateurs) ----------
@@ -536,7 +538,9 @@
     });
   }
   function rcById(id) { return RC ? RC.filter(function (r) { return r.id === id; })[0] : null; }
+  var RIW_RE = { warsh: /warsh|ورش/i, qalun: /qalun|qaloon|kalon|قالون/i };
   function defMoshaf(r) {
+    if (RIW_RE[RIW()]) { var mr = r.moshaf.filter(function (x) { return RIW_RE[RIW()].test(x.name); })[0]; if (mr) return mr; }
     var m = r.moshaf.filter(function (x) { return /hafs/i.test(x.name) && /psalmodi|murattal|مرتل/i.test(x.name); })[0]
       || r.moshaf.filter(function (x) { return /hafs/i.test(x.name); })[0] || r.moshaf[0];
     return m;
@@ -861,8 +865,10 @@
       if (A.view !== 'reciters') return;
       var l = LS();
       var h = '<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a><h1 style="font-size:21px">Récitateurs <span class="muted" style="font-size:14px">(' + list.length + ')</span></h1></div>' +
-        '<input type="text" id="rcSearch" placeholder="Chercher (ex. Abkar, Maher, القطامي)…"><div class="col" style="gap:6px" id="rcList">' +
-        list.map(function (r) {
+        '<input type="text" id="rcSearch" placeholder="Chercher (ex. Abkar, Maher, القطامي)…">' +
+        (RIW_RE[RIW()] ? '<label class="check"><input type="checkbox" id="rcRiw"' + (A.rcAll ? '' : ' checked') + '>Seulement ceux qui récitent en ' + RIW_NAME[RIW()] + '</label>' : '') +
+        '<div class="col" style="gap:6px" id="rcList">' +
+        list.filter(function (r) { return A.rcAll || !RIW_RE[RIW()] || r.moshaf.some(function (m) { return RIW_RE[RIW()].test(m.name); }); }).map(function (r) {
           var fav = l.fav.indexOf(r.id) >= 0, m = defMoshaf(r);
           return '<div class="card row" data-q="' + esc((r.name + ' ' + r.ar).toLowerCase()) + '" style="padding:8px 10px;gap:10px">' +
             '<a href="#/listen/r/' + r.id + '" class="row" style="flex:1;min-width:0;text-decoration:none;color:inherit;gap:10px">' + avatar(r.name, 40) +
@@ -870,6 +876,7 @@
             '<button class="iconbtn sm" data-fav="' + r.id + '" aria-label="' + (fav ? 'Retirer des favoris' : 'Ajouter aux favoris') + '" style="color:' + (fav ? '#D9B26F' : '#A3B1A9') + '">' + ic(fav ? 'heartf' : 'heart', 16) + '</button></div>';
         }).join('') + '</div></div>';
       mount(h, 'read');
+      bind('#rcRiw', 'change', function (el) { A.rcAll = !el.checked; viewReciters(); });
       bind('#rcSearch', 'input', function (el) {
         var q = el.value.trim().toLowerCase();
         $app.querySelectorAll('#rcList [data-q]').forEach(function (c) { c.style.display = !q || c.dataset.q.indexOf(q) >= 0 ? '' : 'none'; });
@@ -990,7 +997,7 @@
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     DL.running = true; DL.cancel = false;
     var total = to - from + 1, done = 0, bytes = 0, a = from;
-    return Q.fetchSurah(s).catch(function () {}).then(function () { return caches.open(AUDIO_CACHE); }).then(function (cache) {
+    return Q.fetchSurah(s, RIW()).catch(function () {}).then(function () { return caches.open(AUDIO_CACHE); }).then(function (cache) {
       function next() {
         if (DL.cancel) throw new Error('Téléchargement annulé');
         if (a > to) return;
@@ -1030,7 +1037,7 @@
       '<div class="card col"><h2>Télécharger pour écouter hors-ligne</h2>' +
       '<label class="field">Sourate<select id="dlS">' + (function () { var o = ''; for (var s = 1; s <= 114; s++) o += '<option value="' + s + '"' + (s === s0 ? ' selected' : '') + '>' + s + ' · ' + esc(Q.surahName(s)) + ' (' + Q.surahLen(s) + ' v.)</option>'; return o; })() + '</select></label>' +
       '<div class="row wrap" style="gap:8px"><span class="small muted">Versets</span><input class="mini" type="number" id="dlF" min="1" max="' + len0 + '" value="1"><span class="small muted">à</span><input class="mini" type="number" id="dlT" min="1" max="' + len0 + '" value="' + len0 + '"></div>' +
-      '<label class="field">Récitateur<select id="dlR">' + Q.RECITERS.map(function (x) { return '<option value="' + x.id + '"' + (x.id === S().reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field">Récitateur<select id="dlR">' + Q.recitersFor(RIW()).map(function (x) { return '<option value="' + x.id + '"' + (x.id === S().reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
       '<button class="btn" id="dlGo">Télécharger</button><div class="bar" id="dlBar" hidden><i style="width:0%"></i></div><div class="muted small" id="dlMsg"></div></div>' +
       '<div class="row between"><h2>Ma bibliothèque</h2><span class="muted small" id="dlUse"></span></div>';
     if (!l.length) h += '<div class="empty">Aucun téléchargement pour l\'instant.<br>Une fois téléchargée, une sourate s\'écoute sans internet, écran verrouillé compris.</div>';
@@ -1083,10 +1090,12 @@
     var s = S();
     return '<details class="card" id="disp"><summary class="row between" style="cursor:pointer"><h2>Affichage</h2><span class="muted small" id="dRecName">' + esc(reciterName(s.reciter)) + ' ▾</span></summary>' +
       '<div class="col" style="margin-top:12px">' +
-      '<label class="field">Récitateur<select id="dRec">' + Q.RECITERS.map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
-      '<div class="row wrap" style="gap:4px 14px"><label class="check"><input type="checkbox" id="dTr"' + (s.translit ? ' checked' : '') + '>Phonétique</label>' +
+      '<label class="field">Récitateur<select id="dRec">' + Q.recitersFor(RIW()).map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
+      (RIW() === 'hafs' ? '<div class="row wrap" style="gap:4px 14px"><label class="check"><input type="checkbox" id="dTr"' + (s.translit ? ' checked' : '') + '>Phonétique</label>' +
       '<label class="check"><input type="checkbox" id="dFr"' + (s.trans ? ' checked' : '') + '>Traduction</label></div>' +
-      '<label class="field">Style de phonétique<select id="dTrS"><option value="fr"' + (s.trStyle !== 'en' ? ' selected' : '') + '>Français (Qâlou soubhâna…)</option><option value="en"' + (s.trStyle === 'en' ? ' selected' : '') + '>Anglais (Qaaloo subhaana…)</option></select></label>' +
+      '<div class="muted xs">La phonétique est une simple aide : elle ne rend pas exactement les lettres arabes (ع ح ق ض…) ni le tajwid, et ne remplace pas l\'apprentissage avec un enseignant.</div>' :
+      '<label class="check"><input type="checkbox" id="dFr"' + (s.trans ? ' checked' : '') + '>Traduction</label><div class="muted xs">Lecture ' + RIW_NAME[RIW()] + ' : pas de phonétique (elle suit la prononciation de Hafs).</div>') +
+      (RIW() !== 'hafs' ? '' : '<label class="field">Style de phonétique<select id="dTrS"><option value="fr"' + (s.trStyle !== 'en' ? ' selected' : '') + '>Français (Qâlou soubhâna…)</option><option value="en"' + (s.trStyle === 'en' ? ' selected' : '') + '>Anglais (Qaaloo subhaana…)</option></select></label>') +
       '<label class="field"><span>Taille du texte arabe : <span id="dArV">' + s.arSize + '</span> px</span><input type="range" id="dAr" min="20" max="44" value="' + s.arSize + '"></label></div></details>';
   }
   function bindDisplay(rerender) {
@@ -1101,11 +1110,11 @@
   }
   function textBlock(v, masked) {
     return '<div class="ar' + (masked ? ' masked' : '') + '" style="font-size:' + S().arSize + 'px">' + esc(v.ar) + '</div>' +
-      '<div class="tr"' + (S().translit ? '' : ' hidden') + '>' + esc(S().trStyle === 'en' ? v.tr : Q.frTranslit(v.tr)) + '</div>' +
+      (RIW() !== 'hafs' || !v.tr ? '' : '<div class="tr"' + (S().translit ? '' : ' hidden') + '>' + esc(S().trStyle === 'en' ? v.tr : Q.frTranslit(v.tr)) + '</div>') +
       '<div class="fr"' + (S().trans ? '' : ' hidden') + '>' + esc(v.fr) + '</div>';
   }
-  function basmala(s) { return s !== 1 && s !== 9 ? '<div class="ar" style="text-align:center;font-size:' + (S().arSize - 2) + 'px;color:#D9B26F">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>' : ''; }
-  var CREDITS = '<div class="muted xs" style="text-align:center">Traduction : Muhammad Hamidullah (celle de Mawaqit) · Texte : alquran.cloud · Audio : everyayah.com</div>';
+  function basmala(s) { return s !== 1 && s !== 9 ? '<div class="ar" style="text-align:center;font-size:' + (S().arSize - 2) + 'px;color:#D9B26F">' + (RIW() === 'hafs' ? 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ' : 'بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ') + '</div>' : ''; }
+  function credits() { return '<div class="muted xs" style="text-align:center">Lecture : ' + RIW_NAME[RIW()] + ' · Traduction : Muhammad Hamidullah (celle de Mawaqit) · Texte : ' + (RIW() === 'hafs' ? 'alquran.cloud' : 'quran-api (fawazahmed0)') + ' · Audio : everyayah.com</div>'; }
   function opts(list, val, fmt) { return list.map(function (n) { return '<option value="' + n + '"' + (n === val ? ' selected' : '') + '>' + fmt(n) + '</option>'; }).join(''); }
 
   // ---------- sourate : apprentissage (marquage + répétition) ----------
@@ -1175,7 +1184,7 @@
           '<button class="iconbtn sm" data-act="play1" data-a="' + v.a + '" aria-label="Écouter ce verset">' + ic('play', 14) + '</button></div></div>' +
           textBlock(v, A.testMode) + '</div>';
       }).join('');
-      document.getElementById('verses').innerHTML = basmala(s) + html + CREDITS;
+      document.getElementById('verses').innerHTML = basmala(s) + html + credits();
       syncHighlight();
     };
     renderChips();
@@ -1213,7 +1222,7 @@
       }
     }));
 
-    Q.fetchSurah(s).then(function (vs) {
+    Q.fetchSurah(s, RIW()).then(function (vs) {
       if (A.view !== 'surah:' + s) return;
       VS = vs; renderVerses(); renderChips();
       if (startA > 1) { var el = document.getElementById('v' + startA); if (el) el.scrollIntoView({ block: 'center' }); }
@@ -1328,7 +1337,7 @@
           '<div class="row" style="gap:6px"><span class="muted xs" id="c' + v.a + '">' + (n ? 'lu ×' + n : '') + '</span>' +
           '<button class="iconbtn sm" data-act="play1" data-a="' + v.a + '" aria-label="Écouter ce verset">' + ic('play', 14) + '</button></div></div>' +
           textBlock(v, false) + '</div>';
-      }).join('') + CREDITS;
+      }).join('') + credits();
       if (A.io) A.io.disconnect();
       A.io = new IntersectionObserver(function (entries) {
         var vh = window.innerHeight || 800;
@@ -1351,7 +1360,7 @@
       var a = +b.dataset.a;
       if (P.playing && P.tag === 'v:' + s + ':' + a) stopAudio(); else playPlan(s, simplePlan(a, a), { onVerseEnd: markRead, tag: 'v:' + s + ':' + a });
     }));
-    Q.fetchSurah(s).then(function (vs) {
+    Q.fetchSurah(s, RIW()).then(function (vs) {
       if (A.view !== 'read:' + s) return;
       VS = vs; renderVerses();
       if (startA > 1) { var el = document.getElementById('v' + startA); if (el) el.scrollIntoView({ block: 'start' }); }
@@ -1467,7 +1476,9 @@
       '<div class="muted small">' + (Store.mode === 'local' ? 'Mode local (données sur cet appareil)' : 'Connecté : ' + esc(Store.user.email || '')) + '</div></div>' +
       '<div class="stats3"><div class="stat"><span class="muted xs">Versets</span><b>' + st.mem + '</b></div><div class="stat"><span class="muted xs">Pages</span><b>' + pct(st.pages) + '</b></div><div class="stat"><span class="muted xs">Sourates</span><b>' + st.surahsDone + '</b></div></div>' +
       '<div class="card col"><h2>Réglages</h2>' +
-      '<label class="field">Récitateur par défaut<select id="pRec">' + Q.RECITERS.map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field">École juridique<select id="pMad">' + [['maliki', 'Malikite'], ['hanafi', 'Hanafite'], ['shafii', 'Chafiite'], ['hanbali', 'Hanbalite'], ['unknown', 'Je ne sais pas']].map(function (x) { return '<option value="' + x[0] + '"' + (d.profile.madhhab === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field">Lecture (riwaya)<select id="pRiw">' + ['hafs', 'warsh', 'qalun'].map(function (x) { return '<option value="' + x + '"' + (RIW() === x ? ' selected' : '') + '>' + RIW_NAME[x] + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field">Récitateur par défaut<select id="pRec">' + Q.recitersFor(RIW()).map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
       '<label class="field">Pourcentage affiché<select id="pPct"><option value="pages"' + (s.pct === 'pages' ? ' selected' : '') + '>Par pages (plus fidèle)</option><option value="verses"' + (s.pct === 'verses' ? ' selected' : '') + '>Par nombre de versets</option></select></label>' +
       '<label class="field">Révisions max par jour (pages)<input type="number" id="pMax" min="1" max="40" value="' + s.maxReview + '"></label>' +
       '<label class="field"><span>Taille du texte arabe : <span id="arv">' + s.arSize + '</span> px</span><input type="range" id="pAr" min="20" max="44" value="' + s.arSize + '"></label>' +
@@ -1478,8 +1489,9 @@
       '<div class="card col"><h2>Activité</h2>' + heatmap() + '</div>' +
       '<div class="card col"><h2>Données</h2><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label>' +
       '<button class="btn sm ghost" id="pReset" style="color:#E8A08F">Tout remettre à zéro</button></div></div>' +
-      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 7 (Écouter : sourates complètes)</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
+      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 8 (questionnaire, Warsh/Qalun)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
       '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
+      '<button class="btn ghost block" id="pRedo">Refaire le questionnaire de départ</button>' +
       (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
     mount(h, 'user');
     Store.onSaveState = function (st2) {
@@ -1512,7 +1524,94 @@
       if (!confirm('Effacer TOUTE ta progression, ton objectif et tes révisions ? (irréversible)')) return;
       Store.resetData().then(function () { rebuildArr(); toast('Remis à zéro'); viewProfile(); });
     });
+    bind('#pMad', 'change', function (el) { d.profile.madhhab = el.value; Store.save(); });
+    bind('#pRiw', 'change', function (el) {
+      s.riwaya = el.value;
+      var l = Q.recitersFor(el.value); if (!l.some(function (x) { return x.id === s.reciter; })) s.reciter = l[0].id;
+      if (el.value !== 'hafs') s.translit = false;
+      Store.save(); toast('Lecture : ' + RIW_NAME[el.value]); viewProfile();
+    });
+    bind('#pRedo', 'click', function () { A.ob = null; location.hash = '#/welcome'; });
     bind('#pOut', 'click', function () { Store.signOut().catch(function (e) { showError('Déconnexion', e); }); });
+  }
+
+  // ---------- questionnaire de première connexion ----------
+  var OB_STEPS = ['name', 'madhhab', 'riwaya', 'arabic', 'goal', 'reciter'];
+  function obRiw(o) { return o.riwaya === 'warsh' || o.riwaya === 'qalun' ? o.riwaya : 'hafs'; }
+  function viewWelcome() {
+    var d = D();
+    var o = A.ob || (A.ob = { i: 0, name: d.profile.name || '', madhhab: d.profile.madhhab || '', riwaya: S().riwaya || '', arabic: S().arabic || '', goal: d.profile.goal || '', reciter: '' });
+    var step = OB_STEPS[o.i], last = o.i === OB_STEPS.length - 1;
+    var ch = function (key, val, title, sub) {
+      return '<button class="obc' + (o[key] === val ? ' on' : '') + '" data-k="' + key + '" data-v="' + esc(val) + '"><b>' + title + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</button>';
+    };
+    var body = '';
+    if (step === 'name') {
+      body = '<div class="ar-name" style="font-size:30px;text-align:center">السلام عليكم</div><h1 style="text-align:center">Bienvenue sur Hifz</h1>' +
+        '<p class="muted" style="text-align:center;line-height:1.6;margin:0">Quelques questions pour régler l\'appli selon ta pratique. Tu pourras tout changer plus tard dans Profil.</p>' +
+        '<label class="field">Ton prénom (facultatif)<input type="text" id="obName" value="' + esc(o.name) + '" autocomplete="given-name"></label>';
+    } else if (step === 'madhhab') {
+      body = '<h1>Quelle école juridique suis-tu ?</h1><p class="muted small" style="margin:0">Le madhhab. Ça sert à adapter les conseils et les réglages par défaut.</p>' +
+        ch('madhhab', 'maliki', 'Malikite', 'Maghreb, Afrique de l\'Ouest…') + ch('madhhab', 'hanafi', 'Hanafite', 'Turquie, sous-continent indien…') +
+        ch('madhhab', 'shafii', 'Chafiite', 'Égypte, Asie du Sud-Est, Yémen…') + ch('madhhab', 'hanbali', 'Hanbalite', 'Péninsule arabique…') +
+        ch('madhhab', 'unknown', 'Je ne sais pas', '');
+    } else if (step === 'riwaya') {
+      body = '<h1>Dans quelle lecture apprends-tu ?</h1><p class="muted small" style="margin:0">La riwaya. Toutes sont authentiques, mais il vaut mieux mémoriser dans une seule.</p>' +
+        ch('riwaya', 'hafs', 'Hafs \'an \'Asim', 'La plus répandue dans le monde (mushaf de Médine)') +
+        ch('riwaya', 'warsh', 'Warsh \'an Nafi\'', 'Maroc, Algérie, Afrique de l\'Ouest') +
+        ch('riwaya', 'qalun', 'Qalun \'an Nafi\'', 'Libye, une partie de la Tunisie') +
+        ch('riwaya', 'unknown', 'Je ne sais pas', 'On part sur Hafs, modifiable dans Profil');
+      if (o.madhhab === 'maliki') body += '<div class="card small" style="line-height:1.55;border-color:#6B5A33">Astuce : beaucoup de malikites du Maghreb apprennent en <b>Warsh</b>. Pour reconnaître un mushaf Warsh : écriture maghrébine où le <span class="ar-name">ف</span> a un point <b>en dessous</b> et le <span class="ar-name">ق</span> un seul point au-dessus, et Al-Fātiha lit « <span class="ar-name">مَلِكِ</span> » (sans alif) au verset 4. Demande à ton enseignant en cas de doute.</div>';
+    } else if (step === 'arabic') {
+      body = '<h1>Tu lis l\'arabe ?</h1>' + ch('arabic', 'fluent', 'Oui, couramment', '') + ch('arabic', 'slow', 'Oui, mais lentement', '') + ch('arabic', 'none', 'Pas encore', '');
+      if (o.arabic === 'none') body += '<div class="card small muted" style="line-height:1.55">' + (obRiw(o) === 'hafs'
+        ? 'On affichera la phonétique en aide, à côté du texte arabe. Attention : elle ne rend pas exactement les lettres (ع ح ق ض…) ni le tajwid. Apprendre à lire l\'arabe avec un enseignant reste le mieux, et tu pourras la désactiver ensuite.'
+        : 'La phonétique n\'existe pas pour ' + RIW_NAME[obRiw(o)] + ' (elle suit Hafs). Tu t\'appuieras sur l\'audio verset par verset et la traduction.') + '</div>';
+    } else if (step === 'goal') {
+      body = '<h1>Ce que tu veux surtout faire</h1>' + ch('goal', 'memorize', 'Mémoriser', 'Objectif + programme jour par jour') + ch('goal', 'revise', 'Réviser ce que je connais', 'Marquer mes sourates, révision espacée') +
+        ch('goal', 'read', 'Lire régulièrement', 'Marque-page, khatma') + ch('goal', 'listen', 'Écouter', 'Sourates complètes, playlists');
+    } else {
+      var list = Q.recitersFor(obRiw(o));
+      if (!o.reciter || !list.some(function (x) { return x.id === o.reciter; })) o.reciter = list[0].id;
+      body = '<h1>Ton récitateur pour apprendre</h1><p class="muted small" style="margin:0">Audio verset par verset (' + RIW_NAME[obRiw(o)] + ').' +
+        (o.riwaya === 'qalun' ? ' Il n\'existe pas d\'audio verset par verset en Qalun : ce sont des récitations en Hafs, utilise-les surtout pour suivre.' : '') +
+        ' Pour l\'écoute de sourates complètes, tu auras 244 récitateurs (dont Idris Abkar).</p>' +
+        list.map(function (x) { return ch('reciter', x.id, esc(x.name), ''); }).join('');
+    }
+    var canNext = step === 'name' || !!o[step];
+    var h = '<div class="page" style="padding-top:28px">' +
+      '<div class="row between"><div class="obdots">' + OB_STEPS.map(function (x, i) { return '<i class="' + (i <= o.i ? 'on' : '') + '"></i>'; }).join('') + '</div>' +
+      '<button class="btn sm ghost" id="obSkip">Passer</button></div>' + body +
+      '<div class="row" style="margin-top:8px">' + (o.i ? '<button class="btn ghost" id="obBack" style="flex:1">Retour</button>' : '') +
+      '<button class="btn" id="obNext" style="flex:2"' + (canNext ? '' : ' disabled') + '>' + (last ? 'C\'est parti' : 'Continuer') + '</button></div></div>';
+    mount(h, null);
+    bind('.obc', 'click', function (el) { o[el.dataset.k] = el.dataset.v; viewWelcome(); });
+    bind('#obName', 'input', function (el) { o.name = el.value; });
+    bind('#obBack', 'click', function () { o.i--; viewWelcome(); });
+    bind('#obNext', 'click', function () { if (last) obFinish(o); else { o.i++; viewWelcome(); } });
+    bind('#obSkip', 'click', function () { obFinish(o); });
+  }
+  function obFinish(o) {
+    var d = D(), s = S(), riw = obRiw(o);
+    if (o.name && o.name.trim()) d.profile.name = o.name.trim().slice(0, 30);
+    d.profile.madhhab = o.madhhab || 'unknown'; d.profile.goal = o.goal || '';
+    s.riwaya = riw; s.arabic = o.arabic || '';
+    s.translit = riw === 'hafs' && o.arabic === 'none';
+    s.trans = true;
+    var list = Q.recitersFor(riw);
+    s.reciter = list.some(function (x) { return x.id === o.reciter; }) ? o.reciter : list[0].id;
+    d.onboarded = true; A.ob = null; Store.save();
+    if (riw !== 'hafs') { // favoris d'écoute : récitateurs disponibles dans cette lecture
+      loadReciters().then(function (rc) {
+        var pref = [178, 118, 51, 92, 30, 12, 102, 86];
+        var ok = rc.filter(function (r) { return r.moshaf.some(function (m) { return RIW_RE[riw].test(m.name); }); });
+        ok.sort(function (a, b) { var ia = pref.indexOf(a.id), ib = pref.indexOf(b.id); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
+        if (ok.length) { LS().fav = ok.slice(0, 6).map(function (r) { return r.id; }); Store.save(); }
+      }).catch(function () {});
+    }
+    toast('Réglages enregistrés');
+    var target = { memorize: '#/goal', revise: '#/map', read: '#/read', listen: '#/listen' }[o.goal] || '#/home';
+    if (location.hash === target) route(); else location.hash = target;
   }
 
   // ---------- routeur ----------
@@ -1521,6 +1620,7 @@
     if (!A.arr) rebuildArr();
     var parts = (location.hash || '#/home').slice(2).split('/');
     var v = parts[0] || 'home';
+    if (!D().onboarded || v === 'welcome') { A.view = 'welcome'; try { viewWelcome(); } catch (e) { showError('Questionnaire', e); } return; }
     if (v !== 'goal') A.draft = null;
     if (v !== 'profile') Store.onSaveState = function () {};
     try {
