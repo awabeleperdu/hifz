@@ -1972,8 +1972,8 @@
         '<div class="muted small" style="overflow:hidden;text-overflow:ellipsis">' + (Store.mode === 'local' ? 'Mode local (cet appareil)' : esc(Store.user.email || '')) + '</div>' +
         '<div class="muted xs">' + RIW_NAME[RIW()] + (d.profile.madhhab && d.profile.madhhab !== 'private' && d.profile.madhhab !== 'unknown' ? ' · ' + ({ maliki: 'Malikite', hanafi: 'Hanafite', shafii: 'Chafiite', hanbali: 'Hanbalite' }[d.profile.madhhab] || '') : '') + '</div></div></div>' +
         '<div class="stats3"><div class="stat"><span class="muted xs">Versets</span><b>' + st.mem + '</b></div><div class="stat"><span class="muted xs">Pages</span><b>' + pct(st.pages) + '</b></div><div class="stat"><span class="muted xs">Série</span><b>' + streak() + ' j</b></div></div>' +
-        '<div class="col" style="gap:8px">' + PROFILE_CATS.map(function (c) {
-          return '<a class="card link" href="#/profile/' + c[0] + '" style="padding:12px 14px"><div class="icon-box" style="background:var(--gold-soft);width:40px;height:40px">' + ic(c[1], 19, 'var(--gold)') + '</div>' +
+        '<div class="col" style="gap:8px">' + PROFILE_CATS.concat(A.isAdmin ? [['admin', 'shield', 'Administration', 'Utilisateurs, consommation, accès']] : []).map(function (c) {
+          return '<a class="card link" href="' + (c[0] === 'admin' ? '#/admin' : '#/profile/' + c[0]) + '" style="padding:12px 14px"><div class="icon-box" style="background:var(--gold-soft);width:40px;height:40px">' + ic(c[1], 19, 'var(--gold)') + '</div>' +
             '<div style="flex:1;min-width:0"><div style="font-weight:600">' + c[2] + '</div><div class="muted xs">' + c[3] + '</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
         }).join('') + '</div>' +
         (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
@@ -2021,9 +2021,10 @@
           '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       } else if (cat === 'about') {
         h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
-          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 14 (marquage rapide « Je connais / En partie »)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 15 (menu admin)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
           '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
-          '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>';
+          '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
+          (Store.mode === 'firebase' && !A.isAdmin ? '<a href="#/admin" class="muted xs" style="text-align:center">Accès administrateur</a>' : '');
       }
       h += '</div>';
     }
@@ -2221,6 +2222,235 @@
     if (location.hash === target) route(); else location.hash = target;
   }
 
+  // ---------- administration ----------
+  // Sécurité : tout est vérifié par les règles Firestore (e-mail vérifié + mot de passe admin contrôlé côté serveur).
+  // L'adresse du super-admin n'est écrite que dans les règles Firestore (pas dans ce code public) :
+  // l'appli le reconnaît en lisant superCheck/<email>, autorisé seulement pour lui.
+  function admIsSuper() {
+    return Store.db().collection('superCheck').doc(admEmail()).get().then(function () { return true; }, function () { return false; });
+  }
+  var ADM = { users: null, admins: null, tab: 'over', open: null };
+  function sha256Hex(s) {
+    if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('Chiffrement indisponible (ouvre l\'appli en https)'));
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)).then(function (b) {
+      return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    });
+  }
+  function admEmail() { return (Store.user && Store.user.email || '').toLowerCase(); }
+  function admHash(pw) { return sha256Hex('hifz-admin|' + admEmail() + '|' + pw); }
+  function admCheck() {
+    A.isAdmin = false;
+    if (Store.mode !== 'firebase' || !Store.user || !Store.user.email) return;
+    if (!Store.user.emailVerified) return;
+    Store.db().collection('admins').doc(admEmail()).get().then(function (d) {
+      return d.exists || admIsSuper();
+    }).then(function (ok) { if (ok) { A.isAdmin = true; if (A.view === 'profile') route(); } }).catch(function () {});
+  }
+  function admErr(e) {
+    return e && e.code === 'permission-denied' ? 'Refusé (mot de passe incorrect, session expirée ou accès retiré).' : esc((e && (e.code || e.message)) || String(e));
+  }
+  // ouvre (ou renouvelle) la session admin : le serveur vérifie le mot de passe
+  function admOpen(h) {
+    return Store.db().collection('adminSessions').doc(Store.user.uid).set({ email: admEmail(), h: h, t: firebase.firestore.FieldValue.serverTimestamp() });
+  }
+  // demande le mot de passe admin avant une action sensible
+  function admPwSheet(title, fn) {
+    var ov = document.createElement('div'); ov.className = 'sheet-ov';
+    ov.innerHTML = '<form class="sheet col" style="gap:10px"><b>' + esc(title) + '</b><div class="muted xs">Retape ton mot de passe admin pour confirmer.</div>' +
+      '<input type="password" id="admPw2" autocomplete="current-password" placeholder="Mot de passe admin" required><div class="small" id="admPwE" style="color:var(--red-t)"></div>' +
+      '<div class="row"><button type="button" class="btn ghost" id="admPwC" style="flex:1">Annuler</button><button class="btn" style="flex:1">Confirmer</button></div></form>';
+    document.body.appendChild(ov);
+    var close = function () { ov.remove(); };
+    ov.querySelector('#admPwC').onclick = close;
+    ov.querySelector('#admPw2').focus();
+    ov.querySelector('form').onsubmit = function (e) {
+      e.preventDefault();
+      var btn = ov.querySelector('button:not(.ghost)'); btn.disabled = true;
+      admHash(ov.querySelector('#admPw2').value).then(function (h) { return admOpen(h); }).then(function () { close(); return fn(); })
+        .catch(function (e) { btn.disabled = false; ov.querySelector('#admPwE').innerHTML = admErr(e); });
+    };
+  }
+  function viewAdmin() {
+    var head = '<div class="page"><div class="row"><a href="#/profile" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a><h1 style="font-size:21px;flex:1">Administration</h1></div>';
+    var box = function (inner) { if (A.view === 'admin') mount(head + inner + '</div>', 'user'); };
+    var u = Store.mode === 'firebase' && firebase.auth().currentUser;
+    if (!u) return box('<div class="card">Indisponible en mode local : connecte-toi avec ton compte.</div>');
+    if (!u.emailVerified) {
+      box('<div class="card col" style="gap:10px;line-height:1.55"><b>Vérifie d\'abord ton adresse e-mail</b><div class="small muted">Par sécurité, l\'administration n\'est accessible qu\'avec une adresse vérifiée (' + esc(u.email || '') + '). Avec la connexion Google, c\'est automatique.</div>' +
+        '<button class="btn" id="aVer">Envoyer l\'e-mail de vérification</button><button class="btn ghost" id="aVer2">J\'ai cliqué sur le lien</button></div>');
+      bind('#aVer', 'click', function () { u.sendEmailVerification().then(function () { toast('E-mail envoyé à ' + u.email); }).catch(function (e) { showError('Vérification e-mail', e); }); });
+      bind('#aVer2', 'click', function () { u.reload().then(function () { return u.getIdToken(true); }).then(function () { admCheck(); viewAdmin(); }).catch(function (e) { showError('Vérification e-mail', e); }); });
+      return;
+    }
+    box('<div class="empty">Vérification de l\'accès…</div>');
+    var db = Store.db(), email = admEmail();
+    Promise.all([db.collection('admins').doc(email).get(), db.collection('adminSessions').doc(u.uid).get(), admIsSuper()]).then(function (r) {
+      var me = r[0].exists ? r[0].data() : null, ss = r[1].exists ? r[1].data() : null, sup = r[2];
+      if (!me && !sup) return box('<div class="card">Accès refusé : ce compte n\'est pas administrateur.</div>');
+      ADM.role = sup ? 'super' : 'admin';
+      if (!me || !me.pwh) return admSetPw(box, !me);
+      var ok = ss && ss.email === email && ss.t && ss.t.toMillis() > Date.now() - 12 * 3600e3 + 120e3;
+      if (!ok) return admLogin(box);
+      admPanel(box);
+    }).catch(function (e) { showError('Administration', e); box('<div class="card">Impossible de vérifier l\'accès : ' + admErr(e) + '<br><span class="muted xs">Les règles Firestore de la v15 sont-elles publiées ?</span></div>'); });
+  }
+  function admSetPw(box, create) {
+    box('<form class="card col" id="aSet" style="gap:10px"><b>Choisis ton mot de passe admin</b><div class="small muted" style="line-height:1.5">Il est différent de ton mot de passe de connexion et te sera demandé pour ouvrir l\'administration et pour donner ou retirer un accès. Au moins 10 caractères. Il n\'est jamais stocké en clair.</div>' +
+      '<input type="password" id="aP1" autocomplete="new-password" placeholder="Mot de passe admin" minlength="10" required><input type="password" id="aP2" autocomplete="new-password" placeholder="Confirme" minlength="10" required>' +
+      '<div class="small" id="aE" style="color:var(--red-t)"></div><button class="btn">Enregistrer</button></form>');
+    bind('#aSet', 'submit', function (f, e) {
+      e.preventDefault();
+      var p1 = document.getElementById('aP1').value, p2 = document.getElementById('aP2').value, E = document.getElementById('aE');
+      if (p1.length < 10) { E.textContent = 'Au moins 10 caractères.'; return; }
+      if (p1 !== p2) { E.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
+      var ref = Store.db().collection('admins').doc(admEmail()), at = firebase.firestore.FieldValue.serverTimestamp(), h;
+      admHash(p1).then(function (x) { h = x; return sha256Hex(h); }).then(function (pwh) {
+        return create ? ref.set({ role: 'super', pwh: pwh, at: at }) : ref.update({ pwh: pwh, at: at });
+      }).then(function () { return admOpen(h); }).then(function () { toast('Mot de passe admin enregistré'); viewAdmin(); })
+        .catch(function (e) { showError('Mot de passe admin', e); E.innerHTML = admErr(e); });
+    });
+  }
+  function admLogin(box) {
+    box('<form class="card col" id="aLog" style="gap:10px"><b>Mot de passe admin</b><div class="small muted">La session reste ouverte 12 h sur cet appareil.</div>' +
+      '<input type="password" id="aP" autocomplete="current-password" placeholder="Mot de passe admin" required><div class="small" id="aE" style="color:var(--red-t)"></div><button class="btn">Ouvrir</button></form>');
+    bind('#aLog', 'submit', function (f, e) {
+      e.preventDefault(); var E = document.getElementById('aE');
+      admHash(document.getElementById('aP').value).then(admOpen).then(function () { ADM.users = null; viewAdmin(); }).catch(function (e) { E.innerHTML = admErr(e); });
+    });
+  }
+  function ago(ms) {
+    if (!ms) return '—';
+    var m = (Date.now() - ms) / 60000;
+    if (m < 2) return 'à l\'instant'; if (m < 60) return 'il y a ' + Math.round(m) + ' min';
+    if (m < 1440) return 'il y a ' + Math.round(m / 60) + ' h'; if (m < 60 * 24 * 60) return 'il y a ' + Math.round(m / 1440) + ' j';
+    return new Date(ms).toLocaleDateString('fr-FR');
+  }
+  function admLoadUsers() {
+    return Store.db().collection('users').get({ source: 'server' }).then(function (q) {
+      ADM.users = q.docs.map(function (doc) {
+        var d = doc.data(), arr = Q.toArray(d.progress || {}), st = Q.stats(arr);
+        return { id: doc.id, d: d, st: st, last: d.t && d.t.toMillis ? d.t.toMillis() : 0, created: d.createdAt ? Date.parse(d.createdAt) || 0 : 0, size: JSON.stringify(d).length, arr: arr };
+      }).sort(function (a, b) { return b.last - a.last; });
+      ADM.loadedAt = Date.now();
+    });
+  }
+  function admPanel(box) {
+    var tabs = [['over', 'Résumé'], ['users', 'Utilisateurs']].concat(ADM.role === 'super' ? [['admins', 'Accès']] : []).concat([['secu', 'Sécurité']]);
+    if (!tabs.some(function (x) { return x[0] === ADM.tab; })) ADM.tab = 'over';
+    var seg = '<div class="seg">' + tabs.map(function (x) { return '<button data-atab="' + x[0] + '" class="' + (ADM.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    var go = function (inner) { box(seg + inner); bind('[data-atab]', 'click', function (el) { ADM.tab = el.dataset.atab; admPanel(box); }); };
+    if ((ADM.tab === 'over' || ADM.tab === 'users') && !ADM.users) {
+      go('<div class="empty">Chargement des comptes…</div>');
+      admLoadUsers().then(function () { admPanel(box); }).catch(function (e) { showError('Liste des comptes', e); go('<div class="card">Lecture impossible : ' + admErr(e) + '</div>'); });
+      return;
+    }
+    var refresh = '<button class="btn sm ghost" id="aRef">Actualiser</button>';
+    var bindRef = function () { bind('#aRef', 'click', function () { ADM.users = null; ADM.admins = null; admPanel(box); }); };
+    if (ADM.tab === 'over') {
+      var U = ADM.users, now = Date.now(), H = 3600e3;
+      var act = function (h) { return U.filter(function (x) { return x.last > now - h * H; }).length; };
+      var size = U.reduce(function (a, x) { return a + x.size; }, 0) + U.length * 200;
+      var mem = U.reduce(function (a, x) { return a + x.st.mem; }, 0);
+      var a1 = act(24), a7 = act(24 * 7), a30 = act(24 * 30), n30 = U.filter(function (x) { return x.created > now - 30 * 24 * H; }).length;
+      var riw = {}; U.forEach(function (x) { var r = (x.d.settings && x.d.settings.riwaya) || 'hafs'; riw[r] = (riw[r] || 0) + 1; });
+      var top = {}; U.forEach(function (x) { for (var s = 1; s <= 114; s++) { var rr = Q.rangePct(x.arr, Q.surahRange(s)); if (rr.mem === rr.tot) top[s] = (top[s] || 0) + 1; } });
+      var topL = Object.keys(top).sort(function (a, b) { return top[b] - top[a]; }).slice(0, 5);
+      var estR = a1 * 6 + U.length, estW = a1 * 15; // estimation grossière
+      var bar = function (v, max, label, val) { var p = Math.min(100, v / max * 100); return '<div class="col" style="gap:4px"><div class="row between small"><span>' + label + '</span><span class="muted">' + val + '</span></div><div class="bar"><i style="width:' + Math.max(p, v ? 1 : 0).toFixed(1) + '%;background:' + (p > 80 ? 'var(--red-t)' : 'var(--gold)') + '"></i></div></div>'; };
+      var kb = function (b) { return b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(b / 1024)) + ' Ko'; };
+      go('<div class="row between"><span class="muted xs">Données lues ' + ago(ADM.loadedAt) + ' (' + U.length + ' lectures)</span>' + refresh + '</div>' +
+        '<div class="stats3"><div class="stat"><span class="muted xs">Comptes</span><b>' + U.length + '</b></div><div class="stat"><span class="muted xs">Actifs 24 h</span><b>' + a1 + '</b></div><div class="stat"><span class="muted xs">Actifs 7 j</span><b>' + a7 + '</b></div></div>' +
+        '<div class="stats3"><div class="stat"><span class="muted xs">Actifs 30 j</span><b>' + a30 + '</b></div><div class="stat"><span class="muted xs">Nouveaux 30 j</span><b>' + n30 + '</b></div><div class="stat"><span class="muted xs">Versets mémorisés</span><b>' + mem + '</b></div></div>' +
+        '<div class="card col" style="gap:12px"><h2>Base de données (plan gratuit)</h2>' +
+        bar(size, 1073741824, 'Stockage', kb(size) + ' / 1 Go') +
+        bar(estR, 50000, 'Lectures aujourd\'hui (estimation)', '≈ ' + estR + ' / 50 000') +
+        bar(estW, 20000, 'Écritures aujourd\'hui (estimation)', '≈ ' + estW + ' / 20 000') +
+        '<div class="muted xs" style="line-height:1.5">Le stockage est calculé à partir des comptes. Firebase ne donne pas les compteurs exacts de lectures/écritures à une appli sans serveur : ce sont des estimations à partir des utilisateurs actifs. Chiffres exacts :</div>' +
+        '<a class="btn sm ghost" target="_blank" rel="noopener" href="https://console.firebase.google.com/project/hifz-4ae99/firestore/databases/-default-/usage">Ouvrir la consommation dans Firebase</a></div>' +
+        '<div class="card col small" style="gap:6px"><h2>Utilisation</h2><div>Lecture choisie : ' + Object.keys(riw).map(function (k) { return esc(k) + ' ' + riw[k]; }).join(' · ') + '</div>' +
+        '<div>Progression moyenne : ' + (U.length ? Math.round(mem / U.length) : 0) + ' versets par compte</div>' +
+        (topL.length ? '<div>Sourates les plus mémorisées : ' + topL.map(function (s) { return esc(Q.surahName(+s)) + ' (' + top[s] + ')'; }).join(', ') + '</div>' : '') + '</div>');
+      bindRef(); return;
+    }
+    if (ADM.tab === 'users') {
+      var h = '<div class="row between"><input type="text" id="aQ" placeholder="Chercher (nom, e-mail)…" style="flex:1">' + refresh + '</div><div class="col" style="gap:6px" id="aUL">';
+      ADM.users.forEach(function (x) {
+        var p = x.d.profile || {}, open = ADM.open === x.id, g = x.d.goal;
+        h += '<div class="card col auser" data-q="' + esc(((p.name || '') + ' ' + (p.email || '')).toLowerCase()) + '" style="gap:6px;padding:10px 12px">' +
+          '<button class="row between aurow" data-uid="' + esc(x.id) + '" style="background:none;border:0;color:inherit;padding:0;text-align:left;width:100%"><div style="min-width:0;flex:1"><b>' + esc(p.name || 'Sans nom') + '</b><div class="muted xs" style="overflow:hidden;text-overflow:ellipsis">' + esc(p.email || x.id) + '</div></div>' +
+          '<div style="text-align:right"><b>' + pct(x.st.pctVerses) + ' %</b><div class="muted xs">' + ago(x.last) + '</div></div></button>';
+        if (open) h += '<div class="small col" style="gap:3px;border-top:1px solid var(--line);padding-top:8px">' +
+          '<div>Versets : ' + x.st.mem + ' mémorisés, ' + x.st.cours + ' en cours · juz complets : ' + x.st.juzDone + '</div>' +
+          '<div>Inscrit : ' + (x.created ? new Date(x.created).toLocaleDateString('fr-FR') : '—') + ' · dernière activité : ' + ago(x.last) + '</div>' +
+          '<div>Lecture : ' + esc((x.d.settings && x.d.settings.riwaya) || 'hafs') + ' · objectif : ' + (g ? esc(goalTitle(g)) : 'aucun') + '</div>' +
+          '<div>Khatmas : ' + ((x.d.reading && x.d.reading.khatma && x.d.reading.khatma.n) || 0) + ' · taille : ' + Math.round(x.size / 1024 * 10) / 10 + ' Ko</div>' +
+          '<button class="btn sm ghost" data-adel="' + esc(x.id) + '" style="color:var(--red-t);align-self:flex-start;margin-top:6px">Supprimer les données de ce compte</button></div>';
+        h += '</div>';
+      });
+      go(h + '</div>' + (ADM.users.length ? '' : '<div class="empty">Aucun compte.</div>'));
+      bindRef();
+      bind('.aurow', 'click', function (el) { ADM.open = ADM.open === el.dataset.uid ? null : el.dataset.uid; var y = window.scrollY; admPanel(box); window.scrollTo(0, y); });
+      bind('#aQ', 'input', function (el) { var q = el.value.trim().toLowerCase(); $app.querySelectorAll('.auser').forEach(function (c) { c.style.display = !q || c.dataset.q.indexOf(q) >= 0 ? '' : 'none'; }); });
+      bind('[data-adel]', 'click', function (el) {
+        var id = el.dataset.adel;
+        if (!confirm('Supprimer définitivement la progression de ce compte ? (Le compte de connexion reste : s\'il se reconnecte, il repart de zéro.)')) return;
+        admPwSheet('Supprimer les données', function () {
+          return Store.db().collection('users').doc(id).delete().then(function () { ADM.users = ADM.users.filter(function (x) { return x.id !== id; }); toast('Données supprimées'); admPanel(box); });
+        });
+      });
+      return;
+    }
+    if (ADM.tab === 'admins') {
+      if (!ADM.admins) {
+        go('<div class="empty">Chargement…</div>');
+        Store.db().collection('admins').get({ source: 'server' }).then(function (q) { ADM.admins = q.docs.map(function (d) { var x = d.data(); x.id = d.id; return x; }); admPanel(box); })
+          .catch(function (e) { showError('Liste des admins', e); go('<div class="card">Lecture impossible : ' + admErr(e) + '</div>'); });
+        return;
+      }
+      var hh = '<form class="card col" id="aAdd" style="gap:8px"><b>Donner l\'accès admin</b><input type="email" id="aEm" placeholder="adresse e-mail" required><button class="btn">Autoriser</button>' +
+        '<div class="muted xs" style="line-height:1.5">La personne se connecte à Hifz avec cette adresse (vérifiée, la connexion Google est la plus simple), va dans Profil › Administration et choisit son propre mot de passe admin. Elle voit les comptes et la consommation, mais ne peut pas donner d\'accès.</div></form><div class="col" style="gap:6px">';
+      ADM.admins.forEach(function (x) {
+        hh += '<div class="card row between" style="padding:10px 12px"><div style="min-width:0"><b>' + esc(x.id) + '</b><div class="muted xs">' + (x.role === 'super' ? 'super-admin' : 'admin · ' + (x.pwh ? 'mot de passe choisi' : 'pas encore connecté')) + '</div></div>' +
+          (x.role === 'super' ? '' : '<button class="btn sm ghost" data-arm="' + esc(x.id) + '" style="color:var(--red-t)">Retirer</button>') + '</div>';
+      });
+      go(hh + '</div>');
+      bind('#aAdd', 'submit', function (f, e) {
+        e.preventDefault();
+        var em = document.getElementById('aEm').value.trim().toLowerCase();
+        if (!/^[^@\/ ]+@[^@\/ ]+\.[^@\/ ]+$/.test(em)) { toast('Adresse e-mail invalide'); return; }
+        if (em === admEmail()) { toast('C\'est déjà toi'); return; }
+        admPwSheet('Autoriser ' + em, function () {
+          return Store.db().collection('admins').doc(em).set({ role: 'admin', by: admEmail(), at: firebase.firestore.FieldValue.serverTimestamp() }).then(function () { ADM.admins = null; toast(em + ' est autorisé'); admPanel(box); });
+        });
+      });
+      bind('[data-arm]', 'click', function (el) {
+        var em = el.dataset.arm;
+        admPwSheet('Retirer l\'accès de ' + em, function () {
+          return Store.db().collection('admins').doc(em).delete().then(function () { ADM.admins = null; toast('Accès retiré'); admPanel(box); });
+        });
+      });
+      return;
+    }
+    // sécurité
+    go('<form class="card col" id="aChg" style="gap:8px"><b>Changer mon mot de passe admin</b><input type="password" id="aN1" autocomplete="new-password" placeholder="Nouveau (10 caractères min.)" minlength="10" required><input type="password" id="aN2" autocomplete="new-password" placeholder="Confirme" minlength="10" required><div class="small" id="aE" style="color:var(--red-t)"></div><button class="btn">Changer</button></form>' +
+      '<div class="card col" style="gap:8px"><b>Session</b><div class="small muted">Ouverte 12 h sur cet appareil. Ferme-la si tu prêtes ton téléphone.</div><button class="btn ghost" id="aClose">Fermer la session admin</button></div>');
+    bind('#aChg', 'submit', function (f, e) {
+      e.preventDefault();
+      var p1 = document.getElementById('aN1').value, p2 = document.getElementById('aN2').value, E = document.getElementById('aE');
+      if (p1.length < 10) { E.textContent = 'Au moins 10 caractères.'; return; }
+      if (p1 !== p2) { E.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
+      admPwSheet('Mot de passe actuel', function () {
+        var h; return admHash(p1).then(function (x) { h = x; return sha256Hex(h); }).then(function (pwh) {
+          return Store.db().collection('admins').doc(admEmail()).update({ pwh: pwh, at: firebase.firestore.FieldValue.serverTimestamp() });
+        }).then(function () { return admOpen(h); }).then(function () { toast('Mot de passe admin changé'); admPanel(box); });
+      });
+    });
+    bind('#aClose', 'click', function () {
+      Store.db().collection('adminSessions').doc(Store.user.uid).delete().then(function () { ADM.users = null; ADM.admins = null; toast('Session fermée'); location.hash = '#/profile'; })
+        .catch(function (e) { showError('Fermer la session', e); });
+    });
+  }
+
   // ---------- RGPD ----------
   function viewConsent() {
     var h = '<div class="page" style="padding-top:40px"><h1>Avant de continuer</h1>' +
@@ -2252,6 +2482,7 @@
       '<div>• Ton e-mail (ou compte Google) et ton prénom, pour te connecter.</div>' +
       '<div>• Ta progression : versets mémorisés, objectif, révisions, points faibles, lecture (marque-page, khatma), écoute (favoris, playlists, positions).</div>' +
       '<div>• Tes réglages : école juridique (ou « je préfère ne pas le dire »), lecture (riwaya), récitateur, affichage.</div>' +
+      '<div>• L\'administrateur de l\'appli peut voir ton e-mail, ton prénom et ta progression (gestion des comptes et statistiques d\'utilisation). Il ne voit jamais ton mot de passe.</div>' +
       '<div>Rien d\'autre : pas de localisation, pas de contacts, pas de publicité, pas de pistage.</div></div>' +
       '<div class="card col small" style="line-height:1.6;gap:8px"><h2>Où et pourquoi</h2>' +
       '<div>Les données sont stockées chez Google Firebase (base de données en Europe, région eur3 ; connexion via Firebase Authentication). Elles servent uniquement à faire fonctionner l\'appli et à synchroniser tes appareils. Base légale : ton consentement explicite (données liées à la pratique religieuse, art. 9 RGPD).</div>' +
@@ -2302,6 +2533,7 @@
       }
       else if (v === 'mushaf') { A.view = 'mushaf:' + Math.max(1, Math.min(604, +parts[1] || 1)); viewMushaf(+parts[1] || 1); }
       else if (v === 'stats') { A.view = 'stats'; viewStats(); }
+      else if (v === 'admin') { A.view = 'admin'; viewAdmin(); }
       else if (v === 'listen') {
         var sub = parts[1] || '';
         if (sub === 'reciters') { A.view = 'reciters'; viewReciters(); }
@@ -2331,5 +2563,5 @@
     else toast('Mis à jour depuis un autre appareil');
   };
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
-  Store.init(function () { A.arr = null; route(); });
+  Store.init(function () { A.arr = null; admCheck(); route(); });
 })();

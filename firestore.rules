@@ -1,6 +1,59 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // ---------- administration ----------
+    // Super-admin : une seule adresse, e-mail vérifié obligatoire (sinon n'importe qui pourrait créer un compte à ce nom).
+    // Dans ce fichier public, l'adresse est remplacée par SUPER_ADMIN_EMAIL : la vraie n'est écrite que dans la console Firebase.
+    function signedIn() { return request.auth != null; }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function verified() { return signedIn() && request.auth.token.email != null && request.auth.token.email_verified == true; }
+    function isSuper() { return verified() && myEmail() == 'SUPER_ADMIN_EMAIL'; }
+    function adminPath(e) { return /databases/$(database)/documents/admins/$(e); }
+    function isAdminEmail() { return verified() && (isSuper() || exists(adminPath(myEmail()))); }
+    function sessPath() { return /databases/$(database)/documents/adminSessions/$(request.auth.uid); }
+    // session ouverte avec le mot de passe admin depuis moins de X minutes
+    function sessionWithin(mins) {
+      return isAdminEmail() && exists(sessPath()) && get(sessPath()).data.email == myEmail()
+        && get(sessPath()).data.t > request.time - duration.value(mins, 'm');
+    }
+    function adminSession() { return sessionWithin(720); }   // 12 h pour consulter
+    function freshSession() { return sessionWithin(10); }    // mot de passe retapé il y a moins de 10 min pour donner/retirer un accès ou supprimer
+
+    // admins/<email> : { role, pwh (empreinte du mot de passe admin), by, at }
+    match /admins/{email} {
+      allow read: if verified() && (email == myEmail() || (isSuper() && adminSession()));
+      // le super-admin crée sa propre fiche avec son mot de passe (première fois)
+      allow create: if isSuper() && email == myEmail()
+        && request.resource.data.keys().hasOnly(['role', 'pwh', 'at']) && request.resource.data.role == 'super'
+        && request.resource.data.pwh is string && request.resource.data.pwh.size() == 64;
+      // le super-admin donne l'accès à quelqu'un (mot de passe retapé)
+      allow create: if isSuper() && email != myEmail() && freshSession()
+        && request.resource.data.keys().hasOnly(['role', 'by', 'at']) && request.resource.data.role == 'admin'
+        && request.resource.data.by == myEmail() && email.matches('^[^@/ ]+@[^@/ ]+[.][^@/ ]+$');
+      // chacun choisit son mot de passe admin (première fois) ou le change (mot de passe actuel retapé)
+      allow update: if isAdminEmail() && email == myEmail()
+        && (!('pwh' in resource.data) || freshSession())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pwh', 'at'])
+        && request.resource.data.pwh is string && request.resource.data.pwh.size() == 64;
+      allow delete: if isSuper() && email != myEmail() && freshSession();
+    }
+
+    // permet à l'appli de savoir si le compte connecté est le super-admin (lecture refusée pour tous les autres)
+    match /superCheck/{email} {
+      allow read: if isSuper() && email == myEmail();
+    }
+
+    // adminSessions/<UID> : ouverte seulement avec le bon mot de passe (vérifié ici, côté serveur)
+    match /adminSessions/{uid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid && isAdminEmail()
+        && request.resource.data.keys().hasOnly(['email', 'h', 't'])
+        && request.resource.data.email == myEmail() && request.resource.data.t == request.time
+        && request.resource.data.h is string && request.resource.data.h.size() == 64
+        && exists(adminPath(myEmail())) && ('pwh' in get(adminPath(myEmail())).data)
+        && hashing.sha256(request.resource.data.h).toHexString().lower() == get(adminPath(myEmail())).data.pwh;
+    }
+
     // Un document par utilisateur : users/<UID>
     match /users/{uid} {
       function isOwner() { return request.auth != null && request.auth.uid == uid; }
@@ -23,10 +76,10 @@ service cloud.firestore {
         return !('t' in resource.data) || request.time > resource.data.t + duration.value(5, 's');
       }
 
-      allow read: if isOwner();
+      allow read: if isOwner() || adminSession();
       allow create: if isOwner() && okShape();
       allow update: if isOwner() && okShape() && notTooFast();
-      allow delete: if isOwner();
+      allow delete: if isOwner() || freshSession();
     }
   }
 }

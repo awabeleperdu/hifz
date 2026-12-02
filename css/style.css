@@ -241,3 +241,7 @@ img.cover{display:block;flex:none;background:var(--card);object-fit:cover}
 .qvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:5px}
 .qv{height:36px;border-radius:8px;border:1px solid var(--line2);background:transparent;color:var(--muted);font-weight:600;font-size:13px}
 .qv.s2{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
+
+.sheet-ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:200;padding:16px}
+.sheet-ov .sheet{background:var(--surface);border:1px solid var(--line2);border-radius:18px;padding:16px;width:100%;max-width:440px}
+.bar{height:8px;border-radius:99px;background:var(--card);overflow:hidden}.bar i{display:block;height:100%;border-radius:99px}

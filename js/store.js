@@ -94,6 +94,7 @@
           Store.saved = raw ? snapshotOf(raw) : {};         // ce qui est réellement en ligne
           Store.data = merge(raw ? JSON.parse(JSON.stringify(raw)) : null);
           if (!Store.data.profile.name && u.displayName) Store.data.profile.name = u.displayName.split(' ')[0];
+          if (u.email && Store.data.profile.email !== u.email) { Store.data.profile.email = u.email; Store.saveSoon(); }
           if (!snap.exists) Store.saveSoon();
           Store.listen(ref);
           cb(u);
@@ -135,6 +136,7 @@
       }, function (e) { if (e.code !== 'permission-denied' || Store.user) showError('Synchronisation', e); });
     },
 
+    db: function () { return db; },
     signIn: function (email, pw, remember) {
       var P = firebase.auth.Auth.Persistence;
       return auth.setPersistence(remember ? P.LOCAL : P.SESSION).then(function () {
