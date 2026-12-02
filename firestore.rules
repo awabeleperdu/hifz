@@ -1,9 +1,32 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Chaque utilisateur ne peut lire/écrire QUE son propre document users/<son UID>
+    // Un document par utilisateur : users/<UID>
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      function isOwner() { return request.auth != null && request.auth.uid == uid; }
+
+      // forme et tailles maximales (empêche de remplir la base avec n'importe quoi)
+      function okShape() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['v', 'profile', 'progress', 'goal', 'settings', 'reviews', 'learnedAt', 'log',
+                                 'weak', 'reading', 'listen', 'createdAt', 'onboarded', 'consent', 't'])
+          && d.t == request.time
+          && (!('progress' in d) || (d.progress is map && d.progress.size() <= 114))
+          && (!('reviews' in d) || (d.reviews is map && d.reviews.size() <= 604))
+          && (!('learnedAt' in d) || (d.learnedAt is map && d.learnedAt.size() <= 604))
+          && (!('log' in d) || (d.log is map && d.log.size() <= 1200))
+          && (!('weak' in d) || (d.weak is list && d.weak.size() <= 500));
+      }
+
+      // limite de fréquence : au moins 5 secondes entre deux écritures du même utilisateur
+      function notTooFast() {
+        return !('t' in resource.data) || request.time > resource.data.t + duration.value(5, 's');
+      }
+
+      allow read: if isOwner();
+      allow create: if isOwner() && okShape();
+      allow update: if isOwner() && okShape() && notTooFast();
+      allow delete: if isOwner();
     }
   }
 }

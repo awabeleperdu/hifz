@@ -211,11 +211,14 @@
       '<label class="field">Mot de passe<input type="password" id="apw" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" required minlength="6"></label>' +
       '<div class="row between"><label class="check"><input type="checkbox" id="arem" checked>Se souvenir de moi</label>' +
       (signup ? '' : '<a href="#" id="forgot" class="small">Mot de passe oublié ?</a>') + '</div>' +
+      (signup ? '<label class="check" style="align-items:flex-start;font-size:13px;line-height:1.45"><input type="checkbox" id="acons" required style="margin-top:2px">' +
+        '<span>J\'accepte la <a href="#/privacy">politique de confidentialité</a> et l\'enregistrement de mes données de pratique (progression, école, lecture).</span></label>' : '') +
       '<button class="btn block" type="submit">' + (signup ? 'Créer mon compte' : 'Se connecter') + '</button></form>' +
       '<div class="row muted small"><hr class="sep" style="flex:1">ou<hr class="sep" style="flex:1"></div>' +
       '<button class="btn ghost block" id="google" type="button">Continuer avec Google</button>' +
       '<div class="muted" style="text-align:center;font-size:14px;margin-top:auto">' +
-      (signup ? 'Déjà un compte ? <a href="#" id="swap">Se connecter</a>' : 'Pas encore de compte ? <a href="#" id="swap">Créer un compte</a>') + '</div></div>');
+      (signup ? 'Déjà un compte ? <a href="#" id="swap">Se connecter</a>' : 'Pas encore de compte ? <a href="#" id="swap">Créer un compte</a>') +
+      '<div style="margin-top:10px"><a href="#/privacy" class="small">Confidentialité et sources</a></div></div></div>');
     var errMsg = function (e) {
       var m = { 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.',
         'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/email-already-in-use': 'Cet e-mail a déjà un compte.',
@@ -227,6 +230,7 @@
     bind('#authf', 'submit', function (el, e) {
       e.preventDefault();
       var em = document.getElementById('aemail').value.trim(), pw = document.getElementById('apw').value;
+      if (signup) { if (!document.getElementById('acons').checked) { toast('Coche la case de consentement'); return; } localStorage.setItem('hifz:preconsent', new Date().toISOString()); }
       var p = signup ? Store.signUp(em, pw, (document.getElementById('aname').value || '').trim())
         : Store.signIn(em, pw, document.getElementById('arem').checked);
       p.catch(errMsg);
@@ -259,6 +263,7 @@
       '<div class="row between"><div><div class="muted" style="font-size:13px">' + esc(fmtDate(today(), { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' +
       '<h1 style="margin-top:2px">Salam' + name + '</h1></div>' +
       '<div class="pill">' + ic('flame', 16, '#D9B26F') + streak() + ' j</div></div>' +
+      iosBanner() +
       (Store.mode === 'local' ? '<div class="card small muted">Mode local : pas encore de Firebase configuré, tes données restent sur cet appareil.</div>' : '') +
       '<div class="card row" style="gap:16px">' + ring(main) +
       '<div class="col" style="gap:8px;flex:1"><div><div style="font-size:22px;font-weight:700">' + st.mem + ' <span class="muted" style="font-size:13px;font-weight:500">versets</span></div>' +
@@ -304,6 +309,7 @@
       '<div class="stat"><span class="muted xs">Hizb complets</span><b>' + st.hizbDone + '<span class="muted" style="font-size:12px"> / 60</span></b></div>' +
       '<div class="stat"><span class="muted xs">Cette semaine</span><b>+' + week + '<span class="muted" style="font-size:12px"> v.</span></b></div></div></div>';
     mount(h, 'home');
+    bind('#iosX', 'click', function () { localStorage.setItem('hifz:iosTip', '1'); var b = document.getElementById('iosTip'); if (b) b.remove(); });
     bind('#learned', 'click', function () {
       setStatus(portion.list, 2, { log: true }); toast('Bravo ! ' + portion.list.length + ' versets ajoutés'); viewHome();
     });
@@ -333,6 +339,7 @@
       return '<button class="cell ' + cellClass(c.r) + (A.mapSel === c.n ? ' sel' : '') + '" data-n="' + c.n + '" style="height:' + size + 'px;font-size:' + (mode === 'juz' ? 15 : 11) + 'px" aria-label="' + (mode === 'juz' ? 'Juz ' : mode === 'hizb' ? 'Hizb ' : 'Sourate ') + c.n + ', ' + p + ' %">' + c.n + '</button>';
     }).join('') + '</div>' +
       '<div class="legend"><span><i class="sw" style="background:#D9B26F"></i>Mémorisé</span><span><i class="sw" style="background:#6B5A33"></i>Partiel</span><span><i class="sw" style="background:#1C2822;border:1px solid #2A3A31"></i>À apprendre</span></div>';
+    if (RIW() !== 'hafs') h += '<div class="muted xs">Juz, hizb et pages suivent le découpage du mushaf de Médine (Hafs). Dans un mushaf ' + RIW_NAME[RIW()] + ' maghrébin, les limites de hizb peuvent différer légèrement, et les huitièmes (thumun) ne sont pas affichés.</div>';
     h += '<div id="detail"></div></div>';
     mount(h, 'map');
     bind('.seg button', 'click', function (el) { A.mapMode = el.dataset.mode; A.mapSel = null; viewMap(); });
@@ -398,7 +405,12 @@
     var fromCache = window.caches ? caches.open(AUDIO_CACHE).then(function (c) { return c.match(url); }) : Promise.resolve(null);
     return fromCache.then(function (res) {
       return res || fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' pour ' + url); return r; });
-    }).then(function (r) { return r.blob(); }).then(function (b) {
+    }).then(function (r) { return r.blob(); }).catch(function (e) {
+      var alt = Q.altAudioUrl(itemRec(it), it.s, it.a);
+      if (!alt) throw e;
+      return { altUrl: alt };
+    }).then(function (b) {
+      if (b && b.altUrl) return b.altUrl; // secours : URL directe (pas de mise en mémoire)
       P.mem[url] = b; P.memKeys.push(url); if (P.memKeys.length > 12) delete P.mem[P.memKeys.shift()];
       var u = URL.createObjectURL(b); P.urls.push(u);
       if (P.urls.length > 8) URL.revokeObjectURL(P.urls.shift());
@@ -1420,7 +1432,7 @@
     bind('#gPer', 'change', function (el) { g.perDay = Math.max(1, Math.min(100, +el.value || 3)); re(); });
     bind('#gSave', 'click', function () {
       g.createdAt = g.createdAt || today(); delete g.today;
-      D().goal = JSON.parse(JSON.stringify(g)); A.draft = null; Store.save(); toast('Objectif enregistré'); location.hash = '#/home';
+      D().goal = JSON.parse(JSON.stringify(g)); A.draft = null; Store.saveSoon(); toast('Objectif enregistré'); location.hash = '#/home';
     });
     bind('#gDel', 'click', function () { if (confirm('Supprimer ton objectif ?')) { D().goal = null; A.draft = null; Store.save(); viewGoal(); } });
   }
@@ -1476,7 +1488,7 @@
       '<div class="muted small">' + (Store.mode === 'local' ? 'Mode local (données sur cet appareil)' : 'Connecté : ' + esc(Store.user.email || '')) + '</div></div>' +
       '<div class="stats3"><div class="stat"><span class="muted xs">Versets</span><b>' + st.mem + '</b></div><div class="stat"><span class="muted xs">Pages</span><b>' + pct(st.pages) + '</b></div><div class="stat"><span class="muted xs">Sourates</span><b>' + st.surahsDone + '</b></div></div>' +
       '<div class="card col"><h2>Réglages</h2>' +
-      '<label class="field">École juridique<select id="pMad">' + [['maliki', 'Malikite'], ['hanafi', 'Hanafite'], ['shafii', 'Chafiite'], ['hanbali', 'Hanbalite'], ['unknown', 'Je ne sais pas']].map(function (x) { return '<option value="' + x[0] + '"' + (d.profile.madhhab === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field">École juridique<select id="pMad">' + [['maliki', 'Malikite'], ['hanafi', 'Hanafite'], ['shafii', 'Chafiite'], ['hanbali', 'Hanbalite'], ['unknown', 'Je ne sais pas'], ['private', 'Je préfère ne pas le dire']].map(function (x) { return '<option value="' + x[0] + '"' + (d.profile.madhhab === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
       '<label class="field">Lecture (riwaya)<select id="pRiw">' + ['hafs', 'warsh', 'qalun'].map(function (x) { return '<option value="' + x + '"' + (RIW() === x ? ' selected' : '') + '>' + RIW_NAME[x] + '</option>'; }).join('') + '</select></label>' +
       '<label class="field">Récitateur par défaut<select id="pRec">' + Q.recitersFor(RIW()).map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
       '<label class="field">Pourcentage affiché<select id="pPct"><option value="pages"' + (s.pct === 'pages' ? ' selected' : '') + '>Par pages (plus fidèle)</option><option value="verses"' + (s.pct === 'verses' ? ' selected' : '') + '>Par nombre de versets</option></select></label>' +
@@ -1489,9 +1501,11 @@
       '<div class="card col"><h2>Activité</h2>' + heatmap() + '</div>' +
       '<div class="card col"><h2>Données</h2><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label>' +
       '<button class="btn sm ghost" id="pReset" style="color:#E8A08F">Tout remettre à zéro</button></div></div>' +
-      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 8 (questionnaire, Warsh/Qalun)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
+      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 9 (synchro, RGPD, secours)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
       '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
       '<button class="btn ghost block" id="pRedo">Refaire le questionnaire de départ</button>' +
+      '<a class="btn ghost block" href="#/privacy">Confidentialité et sources</a>' +
+      '<button class="btn ghost block" id="pDelAcc" style="color:#E8A08F">Supprimer mon compte et mes données</button>' +
       (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
     mount(h, 'user');
     Store.onSaveState = function (st2) {
@@ -1531,6 +1545,7 @@
       if (el.value !== 'hafs') s.translit = false;
       Store.save(); toast('Lecture : ' + RIW_NAME[el.value]); viewProfile();
     });
+    bind('#pDelAcc', 'click', function () { deleteAccountFlow(); });
     bind('#pRedo', 'click', function () { A.ob = null; location.hash = '#/welcome'; });
     bind('#pOut', 'click', function () { Store.signOut().catch(function (e) { showError('Déconnexion', e); }); });
   }
@@ -1554,7 +1569,7 @@
       body = '<h1>Quelle école juridique suis-tu ?</h1><p class="muted small" style="margin:0">Le madhhab. Ça sert à adapter les conseils et les réglages par défaut.</p>' +
         ch('madhhab', 'maliki', 'Malikite', 'Maghreb, Afrique de l\'Ouest…') + ch('madhhab', 'hanafi', 'Hanafite', 'Turquie, sous-continent indien…') +
         ch('madhhab', 'shafii', 'Chafiite', 'Égypte, Asie du Sud-Est, Yémen…') + ch('madhhab', 'hanbali', 'Hanbalite', 'Péninsule arabique…') +
-        ch('madhhab', 'unknown', 'Je ne sais pas', '');
+        ch('madhhab', 'unknown', 'Je ne sais pas', '') + ch('madhhab', 'private', 'Je préfère ne pas le dire', 'Aucune information enregistrée');
     } else if (step === 'riwaya') {
       body = '<h1>Dans quelle lecture apprends-tu ?</h1><p class="muted small" style="margin:0">La riwaya. Toutes sont authentiques, mais il vaut mieux mémoriser dans une seule.</p>' +
         ch('riwaya', 'hafs', 'Hafs \'an \'Asim', 'La plus répandue dans le monde (mushaf de Médine)') +
@@ -1600,7 +1615,7 @@
     s.trans = true;
     var list = Q.recitersFor(riw);
     s.reciter = list.some(function (x) { return x.id === o.reciter; }) ? o.reciter : list[0].id;
-    d.onboarded = true; A.ob = null; Store.save();
+    d.onboarded = true; A.ob = null; Store.saveSoon();
     if (riw !== 'hafs') { // favoris d'écoute : récitateurs disponibles dans cette lecture
       loadReciters().then(function (rc) {
         var pref = [178, 118, 51, 92, 30, 12, 102, 86];
@@ -1614,12 +1629,73 @@
     if (location.hash === target) route(); else location.hash = target;
   }
 
+  // ---------- RGPD ----------
+  function viewConsent() {
+    var h = '<div class="page" style="padding-top:40px"><h1>Avant de continuer</h1>' +
+      '<p class="muted" style="line-height:1.6;margin:0">Hifz enregistre ta progression (versets, révisions, lecture, écoute) et, si tu le choisis, ton école juridique et ta lecture. ' +
+      'Comme il s\'agit d\'une appli de pratique religieuse, ces données sont considérées comme <b>sensibles</b> (RGPD) : on a besoin de ton accord explicite.</p>' +
+      '<div class="card small" style="line-height:1.6">Elles servent uniquement à faire fonctionner l\'appli, ne sont ni vendues, ni partagées, ni utilisées pour de la publicité. Tu peux les exporter ou tout supprimer à tout moment depuis Profil.</div>' +
+      '<a href="#/privacy">Lire la politique de confidentialité</a>' +
+      '<button class="btn block" id="cOk">J\'accepte</button><button class="btn ghost block" id="cNo">Je refuse (supprimer mon compte)</button></div>';
+    mount(h, null);
+    bind('#cOk', 'click', function () { D().consent = { at: new Date().toISOString(), v: 1 }; Store.saveSoon(); route(); });
+    bind('#cNo', 'click', function () { deleteAccountFlow(); });
+  }
+  function deleteAccountFlow() {
+    var w = prompt('Ça efface définitivement ton compte, ta progression, tes playlists et tes téléchargements sur cet appareil. Écris SUPPRIMER pour confirmer :', '');
+    if (w === null) return;
+    if (w.trim().toUpperCase() !== 'SUPPRIMER') { toast('Suppression annulée'); return; }
+    stopAudio(); spStop();
+    Store.deleteAccount().then(function () {
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf('hifz:') === 0 || k.indexOf('qtext3:') === 0) localStorage.removeItem(k); });
+      var done = function () { alert('Ton compte et tes données ont été supprimés.'); location.hash = ''; location.reload(); };
+      if (window.caches) caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('hifz-audio') === 0 || k.indexOf('hifz-surah') === 0; }).map(function (k) { return caches.delete(k); })); }).then(done, done);
+      else done();
+    }).catch(function (e) { showError('Suppression du compte', e); });
+  }
+  function viewPrivacy() {
+    var back = Store.data ? '#/profile' : '#/home';
+    var h = '<div class="page"><div class="row"><a href="' + back + '" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a><h1 style="font-size:21px">Confidentialité et sources</h1></div>' +
+      '<div class="card col small" style="line-height:1.6;gap:8px"><h2>Ce qui est enregistré</h2>' +
+      '<div>• Ton e-mail (ou compte Google) et ton prénom, pour te connecter.</div>' +
+      '<div>• Ta progression : versets mémorisés, objectif, révisions, points faibles, lecture (marque-page, khatma), écoute (favoris, playlists, positions).</div>' +
+      '<div>• Tes réglages : école juridique (ou « je préfère ne pas le dire »), lecture (riwaya), récitateur, affichage.</div>' +
+      '<div>Rien d\'autre : pas de localisation, pas de contacts, pas de publicité, pas de pistage.</div></div>' +
+      '<div class="card col small" style="line-height:1.6;gap:8px"><h2>Où et pourquoi</h2>' +
+      '<div>Les données sont stockées chez Google Firebase (base de données en Europe, région eur3 ; connexion via Firebase Authentication). Elles servent uniquement à faire fonctionner l\'appli et à synchroniser tes appareils. Base légale : ton consentement explicite (données liées à la pratique religieuse, art. 9 RGPD).</div>' +
+      '<div>Les téléchargements hors-ligne restent sur ton appareil.</div></div>' +
+      '<div class="card col small" style="line-height:1.6;gap:8px"><h2>Tes droits</h2>' +
+      '<div>Accès et portabilité : Profil › Exporter (JSON). Modification : directement dans l\'appli. Effacement : Profil › Supprimer mon compte et mes données (immédiat et définitif). Tu peux aussi saisir la CNIL (cnil.fr).</div>' +
+      '<div>Contact : [ADRESSE E-MAIL DE CONTACT À COMPLÉTER]</div></div>' +
+      '<div class="card col small" style="line-height:1.6;gap:8px"><h2>Services tiers</h2>' +
+      '<div>Pour afficher le texte et jouer l\'audio, ton appareil contacte directement ces services (ils voient ton adresse IP, comme pour n\'importe quel site) :</div>' +
+      '<div>• Texte et traduction : api.alquran.cloud ; texte Warsh/Qalun : quran-api de fawazahmed0 (via cdn.jsdelivr.net).</div>' +
+      '<div>• Audio verset par verset : everyayah.com (secours : cdn.islamic.network). Sourates complètes : mp3quran.net.</div>' +
+      '<div>• Polices : Google Fonts. Code Firebase : gstatic.com.</div></div>' +
+      '<div class="card col small" style="line-height:1.6;gap:8px"><h2>Sources et crédits</h2>' +
+      '<div>Traduction française : Muhammad Hamidullah. Texte arabe : Tanzil (via alquran.cloud). Récitations : voir les récitateurs dans l\'appli. Ces ressources sont utilisées gratuitement à des fins non commerciales ; elles restent la propriété de leurs auteurs.</div></div></div>';
+    mount(h, Store.data ? 'user' : null);
+  }
+  function iosBanner() {
+    var ua = navigator.userAgent || '', ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+    if (!ios || standalone || localStorage.getItem('hifz:iosTip')) return '';
+    return '<div class="card col small" id="iosTip" style="line-height:1.55;border-color:#6B5A33"><div class="row between"><b>Sur iPhone : installe l\'appli</b><button class="iconbtn sm" id="iosX" aria-label="Fermer">' + ic('x', 14) + '</button></div>' +
+      '<div class="muted">Dans Safari, touche le bouton Partager puis « Sur l\'écran d\'accueil ». Sinon, iOS peut effacer tes téléchargements et ton cache après quelques jours sans visite, et l\'audio en arrière-plan est moins fiable.</div></div>';
+  }
+
   // ---------- routeur ----------
   function route() {
+    if ((location.hash || '').indexOf('#/privacy') === 0) { A.view = 'privacy'; viewPrivacy(); return; }
     if (!Store.data) { stopAudio(); spStop(); A.view = 'auth'; viewAuth(); return; }
     if (!A.arr) rebuildArr();
     var parts = (location.hash || '#/home').slice(2).split('/');
     var v = parts[0] || 'home';
+    if (!D().consent) {
+      var pre = localStorage.getItem('hifz:preconsent');
+      if (pre) { D().consent = { at: pre, v: 1 }; localStorage.removeItem('hifz:preconsent'); Store.saveSoon(); }
+      else { A.view = 'consent'; viewConsent(); return; }
+    }
     if (!D().onboarded || v === 'welcome') { A.view = 'welcome'; try { viewWelcome(); } catch (e) { showError('Questionnaire', e); } return; }
     if (v !== 'goal') A.draft = null;
     if (v !== 'profile') Store.onSaveState = function () {};
@@ -1649,5 +1725,11 @@
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(function (e) { showError('Mode hors-ligne (service worker)', e); });
   }
+  Store.onRemote = function () {
+    rebuildArr();
+    if (['home', 'map', 'goal', 'review', 'profile', 'listen', 'read'].indexOf(A.view) >= 0) route();
+    else toast('Mis à jour depuis un autre appareil');
+  };
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
   Store.init(function () { A.arr = null; route(); });
 })();

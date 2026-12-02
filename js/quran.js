@@ -118,6 +118,15 @@
         .replace(/sh/gi, function (m) { return cap(m, 'ch'); })
         .replace(/j/gi, function (m) { return cap(m, 'dj'); });
     },
+    // secours si everyayah ne répond pas (lu directement par le lecteur, numéro de verset global)
+    ALT: { 'Alafasy_128kbps': 'ar.alafasy', 'MaherAlMuaiqly128kbps': 'ar.mahermuaiqly', 'Husary_128kbps': 'ar.husary', 'Minshawy_Murattal_128kbps': 'ar.minshawi',
+      'Abdurrahmaan_As-Sudais_192kbps': 'ar.abdurrahmaansudais', 'Saood_ash-Shuraym_128kbps': 'ar.saoodshuraym', 'Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net': 'ar.ahmedajamy',
+      'Abdul_Basit_Murattal_192kbps': 'ar.abdulbasitmurattal', 'Abu_Bakr_Ash-Shaatree_128kbps': 'ar.shaatree', 'Hani_Rifai_192kbps': 'ar.hanirifai',
+      'Muhammad_Ayyoub_128kbps': 'ar.muhammadayyoub', 'Abdullah_Basfar_192kbps': 'ar.abdullahbasfar' },
+    altAudioUrl: function (folder, s, a) {
+      var ed = Q.ALT[folder]; if (!ed) return null;
+      return 'https://cdn.islamic.network/quran/audio/128/' + ed + '/' + g(s, a) + '.mp3';
+    },
     audioUrl: function (folder, s, a) {
       var p = function (n) { return ('00' + n).slice(-3); };
       return 'https://everyayah.com/data/' + folder + '/' + p(s) + p(a) + '.mp3';
@@ -143,6 +152,21 @@
       var key = 'qtext3:' + s;
       try { var c = localStorage.getItem(key); if (c) return Promise.resolve(JSON.parse(c)); } catch (e) {}
       var url = 'https://api.alquran.cloud/v1/surah/' + s + '/editions/quran-uthmani,fr.hamidullah,en.transliteration';
+      // secours si alquran.cloud ne répond pas : quran-api (jsdelivr), sans phonétique
+      var fallback = function (err) {
+        var base = 'https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/';
+        var get = function (ed) { return fetch(base + ed + '/' + s + '.json').then(function (r) { if (!r.ok) throw err; return r.json(); }); };
+        return Promise.all([get('ara-quranuthmanihaf'), get('fra-muhammadhamidul')]).then(function (res) {
+          var ar = res[0].chapter, fr = res[1].chapter;
+          var res2 = ar.map(function (x, i) {
+            var t = x.text;
+            if (i === 0 && s !== 1 && s !== 9) { var parts = t.split(' '); if (parts.length > 4 && /^بِسْمِ/.test(parts[0])) t = parts.slice(4).join(' '); }
+            return { a: x.verse, ar: t, fr: fr[i] ? fr[i].text : '', tr: '', page: Q.pageOf(g(s, x.verse)) };
+          });
+          res2._fb = true;
+          return res2;
+        });
+      };
       return fetch(url).then(function (r) {
         if (!r.ok) throw new Error('Texte de la sourate ' + s + ' indisponible (HTTP ' + r.status + ')');
         return r.json();
@@ -158,6 +182,9 @@
           }
           return { a: x.numberInSurah, ar: t, fr: fr[i].text, tr: tr[i].text, page: x.page };
         });
+        return out;
+      }, function (err) { return fallback(err); }).then(function (out) {
+        if (out._fb) return out; // version de secours : pas mise en cache (on retentera alquran.cloud)
         try { localStorage.setItem(key, JSON.stringify(out)); }
         catch (e) { // stockage plein : on vide le cache des textes et on réessaie
           Object.keys(localStorage).forEach(function (k) { if (k.indexOf('qtext3:') === 0) localStorage.removeItem(k); });
