@@ -28,6 +28,12 @@
     var t = document.getElementById('toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, 2200);
   }
+  function lsSet(k, v) {
+    try { localStorage.setItem(k, v); return true; } catch (e) {
+      try { Object.keys(localStorage).forEach(function (x) { if (x.indexOf('qtext3:') === 0 || x.indexOf('qtaj:') === 0) localStorage.removeItem(x); }); localStorage.setItem(k, v); return true; }
+      catch (e2) { showError('Stockage du téléphone plein', e2); return false; }
+    }
+  }
   function safe(where, fn) { return function () { try { return fn.apply(this, arguments); } catch (e) { showError(where, e); } }; }
   var ICON = {
     home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -297,7 +303,7 @@
     bind('#authf', 'submit', function (el, e) {
       e.preventDefault();
       var em = document.getElementById('aemail').value.trim(), pw = document.getElementById('apw').value;
-      if (signup) { if (!document.getElementById('acons').checked) { toast('Coche la case de consentement'); return; } localStorage.setItem('hifz:preconsent', new Date().toISOString()); }
+      if (signup) { if (!document.getElementById('acons').checked) { toast('Coche la case de consentement'); return; } lsSet('hifz:preconsent', new Date().toISOString()); }
       var p = signup ? Store.signUp(em, pw, (document.getElementById('aname').value || '').trim())
         : Store.signIn(em, pw, document.getElementById('arem').checked);
       p.catch(errMsg);
@@ -387,7 +393,7 @@
       '<div class="stat"><span class="muted xs">Cette semaine</span><b>+' + week + '<span class="muted" style="font-size:12px"> v.</span></b></div></div>';
     h += '</div>';
     mount(h, 'home');
-    bind('#iosX', 'click', function () { localStorage.setItem('hifz:iosTip', '1'); var b = document.getElementById('iosTip'); if (b) b.remove(); });
+    bind('#iosX', 'click', function () { lsSet('hifz:iosTip', '1'); var b = document.getElementById('iosTip'); if (b) b.remove(); });
     bind('#learned', 'click', function () {
       setStatus(portion.list, 2, { log: true }); toast('Bravo ! ' + portion.list.length + ' versets ajoutés'); viewHome();
     });
@@ -396,7 +402,7 @@
     if (g.type === 'juz') return 'Juz ' + g.juz.slice().sort(function (a, b) { return a - b; }).join(', ') + (g.deadline ? ' avant le ' + fmtDate(g.deadline, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
     if (g.type === 'surahs') return Q.surahName(Math.min(g.from, g.to)) + ' → ' + Q.surahName(Math.max(g.from, g.to));
     if (g.type === 'all') return 'Coran complet';
-    return 'Rythme libre · ' + g.perDay + ' v./jour';
+    return 'À mon rythme · ' + (+g.perDay || 0) + ' v./jour';
   }
 
   // ---------- carte ----------
@@ -964,6 +970,7 @@
     var ct = SP.el.currentTime || 0, du = SP.el.duration || 0;
     var k = trackKey(SP.q[SP.idx]), l = LS();
     if (ct > 10 && (!du || ct < du - 10)) l.pos[k] = Math.floor(ct); else delete l.pos[k];
+    var pk = Object.keys(l.pos); if (pk.length > 1500) pk.slice(0, pk.length - 1200).forEach(function (x) { delete l.pos[x]; }); // limite des règles
     Store.save();
   }
   function spToggle() { if (!SP.active) return; if (SP.el.paused) SP.el.play().catch(function (e) { showError('Écoute', e); }); else SP.el.pause(); }
@@ -1063,7 +1070,7 @@
 
   // Téléchargement de sourates complètes
   function sdlList() { try { return JSON.parse(localStorage.getItem('hifz:surahdl') || '[]'); } catch (e) { return []; } }
-  function sdlSave(l) { localStorage.setItem('hifz:surahdl', JSON.stringify(l)); }
+  function sdlSave(l) { lsSet('hifz:surahdl', JSON.stringify(l)); }
   function isDl(t) { var k = trackKey(t); return sdlList().some(function (x) { return trackKey(x.t) === k; }); }
   var SDL = { key: null, pct: 0 };
   function downloadSurah(t, onProg) {
@@ -1399,7 +1406,7 @@
 
   // ---------- téléchargements hors-ligne ----------
   function dlList() { try { return JSON.parse(localStorage.getItem('hifz:downloads') || '[]'); } catch (e) { return []; } }
-  function dlSave(l) { localStorage.setItem('hifz:downloads', JSON.stringify(l)); }
+  function dlSave(l) { lsSet('hifz:downloads', JSON.stringify(l)); }
   var DL = { running: false, cancel: false };
   function downloadRange(s, from, to, rec, onProgress) {
     if (!window.caches) return Promise.reject(new Error('Ton navigateur ne permet pas le stockage hors-ligne'));
@@ -1652,7 +1659,7 @@
         var note = prompt('Point faible sur ' + Q.surahName(s) + ' ' + a + ' (note facultative, ex. « confondu avec… ») :', '');
         if (note === null) return;
         var w = D().weak.filter(function (x) { return x.s === s && x.a === a; })[0];
-        if (w) { w.n++; if (note) w.note = note; } else D().weak.push({ s: s, a: a, note: note, n: 1 });
+        if (w) { w.n++; if (note) w.note = note.slice(0, 200); } else { D().weak.push({ s: s, a: a, note: (note || '').slice(0, 200), n: 1 }); if (D().weak.length > 500) D().weak.splice(0, D().weak.length - 500); }
         Store.save(); toast('Ajouté aux points faibles');
       }
     }));
@@ -2118,7 +2125,7 @@
           '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       } else if (cat === 'about') {
         h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
-          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 17 (ergonomie : astuces, objectif en étapes, écrans vides clairs)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 18 (corrections de sécurité et de fiabilité)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
           '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
           '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
           (Store.mode === 'firebase' && !A.isAdmin ? '<a href="#/admin" class="muted xs" style="text-align:center">Accès administrateur</a>' : '');
@@ -2426,9 +2433,13 @@
   }
   function admLoadUsers() {
     return Store.db().collection('users').get({ source: 'server' }).then(function (q) {
+      // un compte aux données bizarres ne doit pas casser tout le panneau : chaque fiche est lue à part
       ADM.users = q.docs.map(function (doc) {
-        var d = doc.data(), arr = Q.toArray(d.progress || {}), st = Q.stats(arr);
-        return { id: doc.id, d: d, st: st, last: d.t && d.t.toMillis ? d.t.toMillis() : 0, created: d.createdAt ? Date.parse(d.createdAt) || 0 : 0, size: JSON.stringify(d).length, arr: arr };
+        var d = doc.data() || {}, arr, st, gt = 'aucun';
+        try { arr = Q.toArray(d.progress && typeof d.progress === 'object' ? d.progress : {}); st = Q.stats(arr); } catch (e) { arr = Q.toArray({}); st = Q.stats(arr); }
+        try { if (d.goal && typeof d.goal === 'object') gt = goalTitle(d.goal); } catch (e) { gt = 'illisible'; }
+        var kh = d.reading && d.reading.khatma ? +d.reading.khatma.n || 0 : 0;
+        return { id: doc.id, d: d, st: st, gt: gt, kh: kh, last: d.t && d.t.toMillis ? d.t.toMillis() : 0, created: typeof d.createdAt === 'string' ? Date.parse(d.createdAt) || 0 : 0, size: JSON.stringify(d).length, arr: arr };
       }).sort(function (a, b) { return b.last - a.last; });
       ADM.loadedAt = Date.now();
     });
@@ -2451,7 +2462,7 @@
       var size = U.reduce(function (a, x) { return a + x.size; }, 0) + U.length * 200;
       var mem = U.reduce(function (a, x) { return a + x.st.mem; }, 0);
       var a1 = act(24), a7 = act(24 * 7), a30 = act(24 * 30), n30 = U.filter(function (x) { return x.created > now - 30 * 24 * H; }).length;
-      var riw = {}; U.forEach(function (x) { var r = (x.d.settings && x.d.settings.riwaya) || 'hafs'; riw[r] = (riw[r] || 0) + 1; });
+      var riw = {}; U.forEach(function (x) { var r = String((x.d.settings && x.d.settings.riwaya) || 'hafs').slice(0, 12); riw[r] = (riw[r] || 0) + 1; });
       var top = {}; U.forEach(function (x) { for (var s = 1; s <= 114; s++) { var rr = Q.rangePct(x.arr, Q.surahRange(s)); if (rr.mem === rr.tot) top[s] = (top[s] || 0) + 1; } });
       var topL = Object.keys(top).sort(function (a, b) { return top[b] - top[a]; }).slice(0, 5);
       var estR = a1 * 6 + U.length, estW = a1 * 15; // estimation grossière
@@ -2472,7 +2483,7 @@
       bindRef(); return;
     }
     if (ADM.tab === 'users') {
-      var h = '<div class="row between"><input type="text" id="aQ" placeholder="Chercher (nom, e-mail)…" style="flex:1">' + refresh + '</div><div class="col" style="gap:6px" id="aUL">';
+      var h = '<div class="row between"><input type="text" id="aQ" placeholder="Chercher (nom, e-mail)…" style="flex:1">' + refresh + '</div><div class="muted xs">Le nom et l\'e-mail sont ceux enregistrés par l\'appli de chaque personne (ils ne sont pas vérifiés un par un).</div><div class="col" style="gap:6px" id="aUL">';
       ADM.users.forEach(function (x) {
         var p = x.d.profile || {}, open = ADM.open === x.id, g = x.d.goal;
         h += '<div class="card col auser" data-q="' + esc(((p.name || '') + ' ' + (p.email || '')).toLowerCase()) + '" style="gap:6px;padding:10px 12px">' +
@@ -2481,8 +2492,8 @@
         if (open) h += '<div class="small col" style="gap:3px;border-top:1px solid var(--line);padding-top:8px">' +
           '<div>Versets : ' + x.st.mem + ' mémorisés, ' + x.st.cours + ' en cours · juz complets : ' + x.st.juzDone + '</div>' +
           '<div>Inscrit : ' + (x.created ? new Date(x.created).toLocaleDateString('fr-FR') : '—') + ' · dernière activité : ' + ago(x.last) + '</div>' +
-          '<div>Lecture : ' + esc((x.d.settings && x.d.settings.riwaya) || 'hafs') + ' · objectif : ' + (g ? esc(goalTitle(g)) : 'aucun') + '</div>' +
-          '<div>Khatmas : ' + ((x.d.reading && x.d.reading.khatma && x.d.reading.khatma.n) || 0) + ' · taille : ' + Math.round(x.size / 1024 * 10) / 10 + ' Ko</div>' +
+          '<div>Lecture : ' + esc((x.d.settings && x.d.settings.riwaya) || 'hafs') + ' · objectif : ' + esc(x.gt) + '</div>' +
+          '<div>Khatmas : ' + x.kh + ' · taille : ' + Math.round(x.size / 1024 * 10) / 10 + ' Ko</div>' +
           '<button class="btn sm ghost" data-adel="' + esc(x.id) + '" style="color:var(--red-t);align-self:flex-start;margin-top:6px">Supprimer les données de ce compte</button></div>';
         h += '</div>';
       });
@@ -2492,7 +2503,7 @@
       bind('#aQ', 'input', function (el) { var q = el.value.trim().toLowerCase(); $app.querySelectorAll('.auser').forEach(function (c) { c.style.display = !q || c.dataset.q.indexOf(q) >= 0 ? '' : 'none'; }); });
       bind('[data-adel]', 'click', function (el) {
         var id = el.dataset.adel;
-        if (!confirm('Supprimer définitivement la progression de ce compte ? (Le compte de connexion reste : s\'il se reconnecte, il repart de zéro.)')) return;
+        if (!confirm('Supprimer la progression enregistrée en ligne pour ce compte ?\n\nAttention : si la personne a encore l\'appli sur son téléphone, sa copie peut être renvoyée. Pour bloquer un compte, désactive-le dans la console Firebase › Authentication.')) return;
         admPwSheet('Supprimer les données', function () {
           return Store.db().collection('users').doc(id).delete().then(function () { ADM.users = ADM.users.filter(function (x) { return x.id !== id; }); toast('Données supprimées'); admPanel(box); });
         });
@@ -2568,9 +2579,9 @@
     if (w.trim().toUpperCase() !== 'SUPPRIMER') { toast('Suppression annulée'); return; }
     stopAudio(); spStop();
     Store.deleteAccount().then(function () {
-      Object.keys(localStorage).forEach(function (k) { if (k.indexOf('hifz:') === 0 || k.indexOf('qtext3:') === 0) localStorage.removeItem(k); });
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf('hifz:') === 0 || k.indexOf('qtext3:') === 0 || k.indexOf('qtaj:') === 0) localStorage.removeItem(k); });
       var done = function () { alert('Ton compte et tes données ont été supprimés.'); location.hash = ''; location.reload(); };
-      if (window.caches) caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('hifz-audio') === 0 || k.indexOf('hifz-surah') === 0; }).map(function (k) { return caches.delete(k); })); }).then(done, done);
+      if (window.caches) caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('hifz-audio') === 0 || k.indexOf('hifz-surah') === 0 || k.indexOf('hifz-data') === 0; }).map(function (k) { return caches.delete(k); })); }).then(done, done);
       else done();
     }).catch(function (e) { showError('Suppression du compte', e); });
   }

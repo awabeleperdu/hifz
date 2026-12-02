@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0E1512">
+<!-- Sécurité : seuls nos scripts et ceux de Firebase/Google peuvent s'exécuter (bloque l'injection de code) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://www.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:8081 http://127.0.0.1:9099; frame-src https://hifz-4ae99.firebaseapp.com https://accounts.google.com https://apis.google.com https://www.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Hifz — suivi de mémorisation du Coran</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -15,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Amiri:wght@400;700&family=Amiri+Quran&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=17">
+<link rel="stylesheet" href="css/style.css?v=18">
 </head>
 <body>
 <!-- Bandeau d'erreur : toute erreur JS s'affiche ici (pas besoin de console) -->
@@ -28,11 +31,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 
-<script src="js/errors.js?v=17"></script>
-<script src="js/firebase-config.js?v=17"></script>
-<script src="js/data.js?v=17"></script>
-<script src="js/quran.js?v=17"></script>
-<script src="js/store.js?v=17"></script>
-<script src="js/app.js?v=17"></script>
+<script src="js/errors.js?v=18"></script>
+<script src="js/firebase-config.js?v=18"></script>
+<script src="js/data.js?v=18"></script>
+<script src="js/quran.js?v=18"></script>
+<script src="js/store.js?v=18"></script>
+<script src="js/app.js?v=18"></script>
 </body>
 </html>

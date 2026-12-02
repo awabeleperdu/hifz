@@ -13,7 +13,7 @@
   var auth = null, db = null, saveTimer = null, unsub = null;
   var DEEP = ['progress', 'reviews', 'learnedAt', 'log']; // comparés entrée par entrée
   var DELAY = window.HIFZ_SAVE_DELAY || 30000, MIN_GAP = 6000;                        // regroupement, et écart mini entre 2 écritures (règles : 5 s)
-  var lastWrite = 0, writing = false, exists = false, failCount = 0;
+  var lastWrite = 0, writing = false, exists = false, failCount = 0, inflightBefore = null, backupTimer = null;
 
   function defaults() {
     return {
@@ -50,6 +50,43 @@
     });
     return s;
   }
+  // Copie de secours sur l'appareil des changements pas encore envoyés (hors-ligne, appli fermée trop tôt…)
+  // -> réappliquée à la prochaine ouverture, puis envoyée. Sans ça, ce qui était fait hors-ligne était perdu à la fermeture.
+  function pendKey() { return Store.user && Store.user.uid ? 'hifz:pend:' + Store.user.uid : null; }
+  function backupNow() {
+    clearTimeout(backupTimer); backupTimer = null;
+    var k = pendKey(); if (!useFirebase || !k || !Store.data || !Store.saved) return;
+    try {
+      if (!writing && !Store.dirty()) { localStorage.removeItem(k); return; }
+      localStorage.setItem(k, JSON.stringify({ d: Store.data, s: writing && inflightBefore ? inflightBefore : Store.saved, at: Date.now() }));
+    } catch (e) { /* stockage plein : la sauvegarde en ligne reste la référence */ }
+  }
+  function backupSoon() { if (!backupTimer) backupTimer = setTimeout(backupNow, 1500); }
+  // réapplique les changements locaux non envoyés (même logique que l'envoi : seulement ce qui avait changé)
+  function applyPending(d, ld, ls) {
+    var n = 0, keys = {};
+    Object.keys(ld).concat(Object.keys(ls)).forEach(function (k) { keys[k] = 1; });
+    Object.keys(keys).forEach(function (k) {
+      if (k === 't') return;
+      if (DEEP.indexOf(k) >= 0 && ld[k] && typeof ld[k] === 'object') {
+        var base = ls[k] && typeof ls[k] === 'object' ? ls[k] : {}, ek = {};
+        if (!d[k] || typeof d[k] !== 'object') d[k] = {};
+        Object.keys(ld[k]).concat(Object.keys(base)).forEach(function (e) { ek[e] = 1; });
+        Object.keys(ek).forEach(function (e) {
+          var lj = Object.prototype.hasOwnProperty.call(ld[k], e) ? J(ld[k][e]) : undefined;
+          if (lj === base[e]) return;
+          if (lj === undefined) delete d[k][e]; else d[k][e] = ld[k][e];
+          n++;
+        });
+      } else {
+        var lj2 = J(ld[k]);
+        if (lj2 === ls[k]) return;
+        if (ld[k] === undefined) delete d[k]; else d[k] = ld[k];
+        n++;
+      }
+    });
+    return n;
+  }
   function pruneLog(d) { // garde ~3 ans de journal (limite de taille)
     var ks = Object.keys(d.log || {}).sort();
     if (ks.length > 1100) ks.slice(0, ks.length - 1100).forEach(function (k) { delete d.log[k]; });
@@ -67,7 +104,9 @@
       if (!useFirebase) {
         var raw = null;
         try { raw = localStorage.getItem('hifz:local'); } catch (e) {}
-        Store.data = merge(raw ? JSON.parse(raw) : null);
+        var parsed = null;
+        try { parsed = raw ? JSON.parse(raw) : null; } catch (e) { showError('Données locales illisibles (copie gardée sous hifz:local-corrompu)', e); try { localStorage.setItem('hifz:local-corrompu', raw); } catch (e2) {} }
+        Store.data = merge(parsed);
         Store.user = { uid: 'local', email: 'mode local' };
         cb(Store.user);
         return;
@@ -96,6 +135,11 @@
           if (!Store.data.profile.name && u.displayName) Store.data.profile.name = u.displayName.split(' ')[0];
           if (u.email && Store.data.profile.email !== u.email) { Store.data.profile.email = u.email; Store.saveSoon(); }
           if (!snap.exists) Store.saveSoon();
+          try { // changements faits sur cet appareil et jamais envoyés
+            var pk = 'hifz:pend:' + u.uid, pend = JSON.parse(localStorage.getItem(pk) || 'null');
+            if (pend && pend.d && pend.s && Date.now() - (pend.at || 0) < 30 * 864e5) { if (applyPending(Store.data, pend.d, pend.s)) Store.saveSoon(); }
+            else if (pend) localStorage.removeItem(pk);
+          } catch (e) { showError('Reprise des changements hors-ligne', e); }
           Store.listen(ref);
           cb(u);
         }).catch(function (e) {
@@ -164,12 +208,13 @@
     // à appeler après chaque modification : l'envoi est regroupé
     save: function () {
       if (!useFirebase) { Store.saveNow(); return; }
-      Store.onSaveState('pending');
+      Store.onSaveState('pending'); backupSoon();
       if (!saveTimer) saveTimer = setTimeout(function () { saveTimer = null; Store.saveNow(); }, DELAY);
     },
     // modification importante (objectif, questionnaire…) : envoi dans ~2 s
     saveSoon: function () {
       if (!useFirebase) { Store.saveNow(); return; }
+      backupSoon();
       clearTimeout(saveTimer);
       saveTimer = setTimeout(function () { saveTimer = null; Store.saveNow(); }, 2000);
     },
@@ -194,7 +239,7 @@
       }
       if (!Store.user || !Store.saved) return Promise.resolve();
       if (writing) { Store.save(); return Promise.resolve(); }
-      if (navigator.onLine === false) { Store.onSaveState('pending'); return Promise.resolve(); } // renvoyé au retour du réseau
+      if (navigator.onLine === false) { Store.onSaveState('pending'); backupNow(); return Promise.resolve(); } // gardé sur l'appareil, renvoyé au retour du réseau
       var wait = lastWrite + MIN_GAP - Date.now();
       if (wait > 0 && !force) { saveTimer = setTimeout(function () { saveTimer = null; Store.saveNow(); }, wait); return Promise.resolve(); }
 
@@ -219,16 +264,18 @@
         op = ref.update.apply(ref, args);
       }
       var before = Store.saved;
-      Store.saved = now; writing = true; lastWrite = Date.now();
+      inflightBefore = before; Store.saved = now; writing = true; lastWrite = Date.now();
       Store.onSaveState('saving');
       return op.then(function () {
-        writing = false; exists = true; failCount = 0; Store.onSaveState('ok');
+        writing = false; inflightBefore = null; exists = true; failCount = 0; Store.onSaveState('ok');
+        backupNow();
         if (Store.dirty()) Store.save();
       }).catch(function (e) {
         writing = false;
         // rien n'a été enregistré : on remet l'ancienne photo pour renvoyer ces changements
         Object.keys(sentKeys).forEach(function (k) { if (before[k] === undefined) delete Store.saved[k]; else Store.saved[k] = before[k]; });
         if (!exists) Store.saved = before;
+        inflightBefore = null; backupNow();
         failCount++;
         Store.onSaveState('error');
         if (e.code === 'not-found') { exists = false; }
@@ -248,13 +295,24 @@
       var u = auth.currentUser; if (!u) return Promise.reject(new Error('Pas connecté'));
       if (unsub) { unsub(); unsub = null; }
       return db.collection('users').doc(u.uid).delete().then(function () { return u.delete(); }).catch(function (e) {
-        if (e.code === 'auth/requires-recent-login') throw new Error('Par sécurité, déconnecte-toi puis reconnecte-toi, et relance la suppression (tes données en ligne sont déjà effacées).');
+        if (e.code === 'auth/requires-recent-login') {
+          // les données en ligne sont effacées : on déconnecte pour qu'elles ne soient pas renvoyées depuis la mémoire
+          Store.data = null; Store.saved = null;
+          try { localStorage.removeItem('hifz:pend:' + u.uid); } catch (e2) {}
+          return auth.signOut().then(function () { throw new Error('Tes données en ligne sont effacées. Par sécurité, reconnecte-toi puis relance « Supprimer mon compte » pour effacer aussi le compte de connexion.'); });
+        }
         throw e;
       });
     }
   };
 
-  function flush() { if (useFirebase && Store.data && (saveTimer || Store.dirty())) Store.saveNow(true); }
+  function flush() {
+    if (!useFirebase || !Store.data || !(saveTimer || Store.dirty())) return;
+    backupNow();
+    var wait = lastWrite + MIN_GAP - Date.now();
+    if (wait > 0) { clearTimeout(saveTimer); saveTimer = setTimeout(function () { saveTimer = null; Store.saveNow(); }, wait); }
+    else Store.saveNow(true);
+  }
   window.addEventListener('pagehide', flush);
   window.addEventListener('beforeunload', flush);
   document.addEventListener('visibilitychange', function () { if (document.hidden) flush(); });

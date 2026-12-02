@@ -68,7 +68,22 @@ service cloud.firestore {
           && (!('reviews' in d) || (d.reviews is map && d.reviews.size() <= 604))
           && (!('learnedAt' in d) || (d.learnedAt is map && d.learnedAt.size() <= 604))
           && (!('log' in d) || (d.log is map && d.log.size() <= 1200))
-          && (!('weak' in d) || (d.weak is list && d.weak.size() <= 500));
+          && (!('weak' in d) || (d.weak is list && d.weak.size() <= 500))
+          // tailles des autres blocs (larges, pour ne jamais bloquer un usage normal)
+          && (!('profile' in d) || (d.profile is map && d.profile.size() <= 30
+                && (!('name' in d.profile) || (d.profile.name is string && d.profile.name.size() <= 80))
+                && (!('email' in d.profile) || (d.profile.email is string && d.profile.email.size() <= 200))))
+          && (!('settings' in d) || (d.settings is map && d.settings.size() <= 80))
+          && (!('reading' in d) || (d.reading is map && d.reading.size() <= 20
+                && (!('counts' in d.reading) || (d.reading.counts is map && d.reading.counts.size() <= 114))))
+          && (!('listen' in d) || (d.listen is map && d.listen.size() <= 20
+                && (!('playlists' in d.listen) || (d.listen.playlists is list && d.listen.playlists.size() <= 100))
+                && (!('fav' in d.listen) || (d.listen.fav is list && d.listen.fav.size() <= 300))
+                && (!('recent' in d.listen) || (d.listen.recent is list && d.listen.recent.size() <= 50))
+                && (!('pos' in d.listen) || (d.listen.pos is map && d.listen.pos.size() <= 2000))))
+          && (!('goal' in d) || d.goal == null || (d.goal is map && d.goal.size() <= 40))
+          && (!('consent' in d) || d.consent == null || (d.consent is map && d.consent.size() <= 10))
+          && (!('createdAt' in d) || (d.createdAt is string && d.createdAt.size() <= 40));
       }
 
       // limite de fréquence : au moins 5 secondes entre deux écritures du même utilisateur
