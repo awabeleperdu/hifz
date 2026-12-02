@@ -79,27 +79,27 @@
 
     // Récitateurs (audio verset par verset, everyayah.com)
     RECITERS: [
-      { id: 'MaherAlMuaiqly128kbps', name: 'Maher Al-Muaiqly' },
-      { id: 'Nasser_Alqatami_128kbps', name: 'Nasser Al-Qatami' },
-      { id: 'Alafasy_128kbps', name: 'Mishary Alafasy' },
-      { id: 'Yasser_Ad-Dussary_128kbps', name: 'Yasser Ad-Dossari' },
-      { id: 'Abdurrahmaan_As-Sudais_192kbps', name: 'Abderrahman As-Soudais' },
-      { id: 'Saood_ash-Shuraym_128kbps', name: 'Saoud Ash-Shuraym' },
-      { id: 'Ghamadi_40kbps', name: 'Saad Al-Ghamdi' },
-      { id: 'Abu_Bakr_Ash-Shaatree_128kbps', name: 'Abou Bakr Ash-Shatri' },
-      { id: 'Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net', name: 'Ahmed Al-Ajmi' },
-      { id: 'Hani_Rifai_192kbps', name: 'Hani Ar-Rifai' },
-      { id: 'Khaalid_Abdullaah_al-Qahtaanee_192kbps', name: 'Khalid Al-Qahtani' },
-      { id: 'Fares_Abbad_64kbps', name: 'Fares Abbad' },
-      { id: 'Abdul_Basit_Murattal_192kbps', name: 'Abdul Basit (murattal)' },
-      { id: 'Minshawy_Murattal_128kbps', name: 'Al-Minshawi (murattal)' },
-      { id: 'Husary_128kbps', name: 'Al-Husary' },
-      { id: 'Husary_Muallim_128kbps', name: 'Al-Husary (mode enseignement)' },
-      { id: 'Muhammad_Ayyoub_128kbps', name: 'Muhammad Ayyoub' },
-      { id: 'Abdullah_Basfar_192kbps', name: 'Abdullah Basfar' },
+      { id: 'MaherAlMuaiqly128kbps', name: 'Maher Al-Muaiqly', ar: 'ماهر المعيقلي', k: 102 },
+      { id: 'Nasser_Alqatami_128kbps', name: 'Nasser Al-Qatami', ar: 'ناصر القطامي', k: 86 },
+      { id: 'Alafasy_128kbps', name: 'Mishary Alafasy', ar: 'مشاري العفاسي', k: 123 },
+      { id: 'Yasser_Ad-Dussary_128kbps', name: 'Yasser Ad-Dossari', ar: 'ياسر الدوسري', k: 92 },
+      { id: 'Abdurrahmaan_As-Sudais_192kbps', name: 'Abderrahman As-Soudais', ar: 'عبد الرحمن السديس', k: 54 },
+      { id: 'Saood_ash-Shuraym_128kbps', name: 'Saoud Ash-Shuraym', ar: 'سعود الشريم', k: 31 },
+      { id: 'Ghamadi_40kbps', name: 'Saad Al-Ghamdi', ar: 'سعد الغامدي', k: 30 },
+      { id: 'Abu_Bakr_Ash-Shaatree_128kbps', name: 'Abou Bakr Ash-Shatri', ar: 'أبو بكر الشاطري', k: 4 },
+      { id: 'Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net', name: 'Ahmed Al-Ajmi', ar: 'أحمد العجمي', k: 5 },
+      { id: 'Hani_Rifai_192kbps', name: 'Hani Ar-Rifai', ar: 'هاني الرفاعي', k: 'hani' },
+      { id: 'Khaalid_Abdullaah_al-Qahtaanee_192kbps', name: 'Khalid Al-Qahtani', ar: 'خالد القحطاني', k: 21 },
+      { id: 'Fares_Abbad_64kbps', name: 'Fares Abbad', ar: 'فارس عباد', k: 81 },
+      { id: 'Abdul_Basit_Murattal_192kbps', name: 'Abdul Basit (murattal)', ar: 'عبد الباسط عبد الصمد', k: 51 },
+      { id: 'Minshawy_Murattal_128kbps', name: 'Al-Minshawi (murattal)', ar: 'محمد صديق المنشاوي', k: 112 },
+      { id: 'Husary_128kbps', name: 'Al-Husary', ar: 'محمود خليل الحصري', k: 118 },
+      { id: 'Husary_Muallim_128kbps', name: 'Al-Husary (mode enseignement)', ar: 'محمود خليل الحصري', k: 118 },
+      { id: 'Muhammad_Ayyoub_128kbps', name: 'Muhammad Ayyoub', ar: 'محمد أيوب', k: 'ayyoub' },
+      { id: 'Abdullah_Basfar_192kbps', name: 'Abdullah Basfar', ar: 'عبد الله بصفر', k: 60 },
       // Warsh 'an Nafi' (numérotation identique à celle de l'appli)
-      { id: 'warsh/warsh_ibrahim_aldosary_128kbps', name: 'Ibrahim Ad-Dossari (Warsh)', r: 'warsh' },
-      { id: 'warsh/warsh_yassin_al_jazaery_64kbps', name: 'Yassin Al-Jazaïri (Warsh)', r: 'warsh' }
+      { id: 'warsh/warsh_ibrahim_aldosary_128kbps', name: 'Ibrahim Ad-Dossari (Warsh)', r: 'warsh', ar: 'إبراهيم الدوسري', k: 178 },
+      { id: 'warsh/warsh_yassin_al_jazaery_64kbps', name: 'Yassin Al-Jazaïri (Warsh)', r: 'warsh', ar: 'ياسين الجزائري', k: 'yassin' }
     ],
     // récitateurs verset par verset de la lecture choisie (Qalun : aucun → on garde ceux en Hafs)
     recitersFor: function (riw) {

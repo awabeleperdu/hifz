@@ -226,6 +226,7 @@
     if (A.io) { A.io.disconnect(); A.io = null; }
     $app.innerHTML = html + (on ? nav(on) : '');
     renderMini();
+    try { hydrateCovers(); } catch (e) {}
     window.scrollTo(0, 0);
   }
   function bind(sel, ev, fn) { $app.querySelectorAll(sel).forEach(function (el) { el.addEventListener(ev, safe('Action', function (e) { fn(el, e); })); }); }
@@ -684,32 +685,84 @@
 
   // Pochette générée (nom de la sourate en arabe) pour l'écran verrouillé, les notifications et la page « en cours »
   var ART = {};
-  function makeArt(s, sub) {
-    var cs = getComputedStyle(document.documentElement), v = function (n) { return cs.getPropertyValue(n).trim() || '#000'; };
-    var key = s + '|' + sub + '|' + (document.documentElement.getAttribute('data-theme') || '');
-    if (ART[key]) return Promise.resolve(ART[key]);
-    var fontsReady = document.fonts && document.fonts.load ? Promise.all([document.fonts.load('160px "Amiri"'), document.fonts.load('600 30px Inter')]).catch(function () {}) : Promise.resolve();
-    return fontsReady.then(function () {
-      var c = document.createElement('canvas'); c.width = c.height = 512;
-      var x = c.getContext('2d');
-      var g = x.createRadialGradient(170, 120, 20, 256, 256, 420); g.addColorStop(0, v('--line2')); g.addColorStop(1, v('--bg'));
-      x.fillStyle = g; x.fillRect(0, 0, 512, 512);
-      x.save(); x.translate(256, 230); x.strokeStyle = v('--gold'); x.globalAlpha = 0.18; x.lineWidth = 6;
-      [0, 45].forEach(function (r) { x.save(); x.rotate(r * Math.PI / 180); x.strokeRect(-150, -150, 300, 300); x.restore(); });
+  // ---- pochettes générées : une identité visuelle unique par récitateur (couleurs + motif + nom calligraphié) ----
+  var PALETTES = [['#0F3D3E', '#1F6F6B', '#E9C77B'], ['#123524', '#2E6B4A', '#E7D49A'], ['#14213D', '#2A3F7A', '#F2C879'], ['#3B0D17', '#7A2335', '#F1C98A'],
+    ['#2B1338', '#5B2A6E', '#EBC6E0'], ['#3A2208', '#8A5A1A', '#F6DFA8'], ['#1E2A2E', '#46606A', '#E3D3B0'], ['#2A2E12', '#5C6B26', '#EEE3A6'],
+    ['#1A1440', '#3E3394', '#D9D2FF'], ['#3A1A0C', '#8C3B1E', '#F5C9A0'], ['#0E2A1F', '#1F5A43', '#BFE8D2'], ['#3A1426', '#8A3A5E', '#F7CFDF']];
+  var PAL_FIX = { 102: 0, 86: 3, 12: 2, 92: 5, 123: 1, 30: 4, 31: 6, 54: 7, 51: 9, 118: 10, 112: 8, 4: 11, 178: 6, 5: 9, 60: 1, 21: 3, 81: 10 };
+  function hashStr(x) { var h = 7; x = String(x); for (var i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) >>> 0; return h; }
+  function palFor(key) { return PALETTES[PAL_FIX[key] !== undefined ? PAL_FIX[key] : hashStr(key) % PALETTES.length]; }
+  var COVERS = {}, fontsP = null;
+  function coverFonts() {
+    if (!fontsP) fontsP = document.fonts && document.fonts.load ? Promise.all([document.fonts.load('120px "Amiri"'), document.fonts.load('700 30px Inter'), document.fonts.load('30px Inter')]).catch(function () {}) : Promise.resolve();
+    return fontsP;
+  }
+  // o = { key, ar (nom arabe du récitateur), name (nom latin), surahAr?, line? }  -> image PNG (data URL)
+  function drawCover(o, size) {
+    var id = [o.key, o.ar, o.name, o.surahAr || '', o.line || '', size].join('|');
+    if (COVERS[id]) return Promise.resolve(COVERS[id]);
+    return coverFonts().then(function () {
+      var pal = palFor(o.key), S = size, c = document.createElement('canvas'); c.width = c.height = S;
+      var x = c.getContext('2d'), h = hashStr(o.key);
+      var g = x.createLinearGradient(0, 0, S, S); g.addColorStop(0, pal[1]); g.addColorStop(1, pal[0]);
+      x.fillStyle = g; x.fillRect(0, 0, S, S);
+      // motif géométrique propre au récitateur (étoile à 6, 8, 10 ou 12 branches)
+      var n = [6, 8, 10, 12][h % 4], cx = S * (0.5 + ((h >> 3) % 3 - 1) * 0.12), cy = S * (o.surahAr ? 0.42 : 0.4);
+      x.save(); x.translate(cx, cy); x.strokeStyle = pal[2];
+      for (var ring = 0; ring < 3; ring++) {
+        var R = S * (0.22 + ring * 0.16); x.globalAlpha = 0.16 - ring * 0.04; x.lineWidth = Math.max(1, S / 120);
+        x.beginPath();
+        for (var k = 0; k <= n * 2; k++) { var a = Math.PI * k / n + (h % 7) * 0.1, rr = k % 2 ? R * 0.62 : R; x.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+        x.closePath(); x.stroke();
+      }
       x.restore(); x.globalAlpha = 1;
-      x.fillStyle = v('--gold'); x.textAlign = 'center'; x.textBaseline = 'middle';
-      var name = Q.surahAr(s), fs = 150; x.font = fs + 'px "Amiri"';
-      while (x.measureText(name).width > 440 && fs > 60) { fs -= 8; x.font = fs + 'px "Amiri"'; }
-      x.direction = 'rtl'; x.fillText(name, 256, 225); x.direction = 'ltr';
-      x.fillStyle = v('--text'); x.font = '600 34px Inter, sans-serif'; x.fillText(Q.surahName(s), 256, 380);
-      x.fillStyle = v('--muted'); x.font = '24px Inter, sans-serif'; x.fillText(sub, 256, 425);
-      var u = c.toDataURL('image/png'); ART[key] = u; return u;
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      var fit = function (txt, px, maxW, weight, fam) { var f = px; x.font = (weight || '') + ' ' + f + 'px ' + fam; while (x.measureText(txt).width > maxW && f > 8) { f -= Math.max(1, Math.round(px / 20)); x.font = (weight || '') + ' ' + f + 'px ' + fam; } };
+      if (o.surahAr) { // pochette d'une piste : récitateur en haut, sourate au centre
+        x.fillStyle = pal[2]; x.globalAlpha = 0.9;
+        if (o.ar) { fit(o.ar, S * 0.085, S * 0.8, '', '"Amiri"'); x.direction = 'rtl'; x.fillText(o.ar, S / 2, S * 0.13); x.direction = 'ltr'; }
+        x.globalAlpha = 1; fit(o.surahAr, S * 0.28, S * 0.84, '', '"Amiri"'); x.direction = 'rtl'; x.fillText(o.surahAr, S / 2, S * 0.45); x.direction = 'ltr';
+        x.fillStyle = '#FFFFFF'; fit(o.line || '', S * 0.06, S * 0.86, '700', 'Inter, sans-serif'); x.fillText(o.line || '', S / 2, S * 0.78);
+        x.globalAlpha = 0.8; fit(o.name, S * 0.045, S * 0.86, '', 'Inter, sans-serif'); x.fillText(o.name, S / 2, S * 0.86); x.globalAlpha = 1;
+      } else { // pochette d'un récitateur
+        x.fillStyle = pal[2];
+        if (o.ar) { fit(o.ar, S * 0.2, S * 0.84, '', '"Amiri"'); x.direction = 'rtl'; x.fillText(o.ar, S / 2, S * 0.42); x.direction = 'ltr'; }
+        else { fit(o.name, S * 0.12, S * 0.84, '700', 'Inter, sans-serif'); x.fillText(o.name, S / 2, S * 0.42); }
+        if (S >= 120) { x.fillStyle = '#FFFFFF'; x.globalAlpha = 0.9; fit(o.name, S * 0.075, S * 0.86, '700', 'Inter, sans-serif'); x.fillText(o.name, S / 2, S * 0.8); x.globalAlpha = 1; }
+      }
+      var u = c.toDataURL('image/png'); COVERS[id] = u; return u;
     });
   }
-  function mediaArt(s, sub, apply) {
+  function rcInfo(r) { return { key: r.id, ar: r.ar, name: r.name }; }
+  function trackRec(t) { var r = rcById(t.r); return r ? rcInfo(r) : { key: t.r, ar: '', name: t.rn }; }
+  function verseRec(it) {
+    var r = Q.RECITERS.filter(function (y) { return y.id === itemRec(it); })[0] || { id: itemRec(it), name: reciterName(itemRec(it)) };
+    return { key: r.k !== undefined ? r.k : r.id, ar: r.ar || '', name: r.name };
+  }
+  // pochette de piste (écran verrouillé + page « en cours »)
+  function makeArt(s, line, rec) {
+    return drawCover({ key: rec.key, ar: rec.ar, name: rec.name, surahAr: Q.surahAr(s), line: line }, 512);
+  }
+  function mediaArt(s, line, rec, apply) {
     var base = [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }];
-    makeArt(s, sub).then(function (u) { apply([{ src: u, sizes: '512x512', type: 'image/png' }].concat(base)); }).catch(function () {});
+    makeArt(s, line, rec).then(function (u) { apply([{ src: u, sizes: '512x512', type: 'image/png' }].concat(base)); }).catch(function () {});
     return base;
+  }
+  // <img> de récitateur rempli à l'affichage (les listes longues ne dessinent que ce qui est visible)
+  function coverImg(r, size, cls) { return '<img class="cover ' + (cls || '') + '" data-cover="' + r.id + '" data-size="' + size + '" width="' + size + '" height="' + size + '" alt="">'; }
+  var coverIO = null;
+  function hydrateCovers() {
+    var imgs = $app.querySelectorAll('img[data-cover]:not([src])');
+    if (!imgs.length) return;
+    var fill = function (im) {
+      var r = rcById(+im.dataset.cover) || { id: +im.dataset.cover, ar: '', name: NICE[+im.dataset.cover] || '' };
+      var sz = Math.min(512, (+im.dataset.size || 64) * 2);
+      drawCover(rcInfo(r), sz).then(function (u) { im.src = u; }).catch(function () {});
+    };
+    if (!('IntersectionObserver' in window)) { imgs.forEach(fill); return; }
+    if (coverIO) coverIO.disconnect();
+    coverIO = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { coverIO.unobserve(e.target); fill(e.target); } }); }, { rootMargin: '300px' });
+    imgs.forEach(function (im) { coverIO.observe(im); });
   }
 
   // Lecteur de sourates complètes (un fichier par sourate : aucune coupure)
@@ -812,7 +865,7 @@
     try {
       var meta = { title: Q.surahName(t.s) + ' · ' + Q.surahAr(t.s), artist: t.rn, album: SP.title || 'Hifz' };
       var k0 = trackKey(t);
-      meta.artwork = mediaArt(t.s, t.rn, function (aw) { if (SP.active && trackKey(SP.q[SP.idx]) === k0) { meta.artwork = aw; try { navigator.mediaSession.metadata = new MediaMetadata(meta); } catch (e) {} } });
+      meta.artwork = mediaArt(t.s, Q.surahName(t.s), trackRec(t), function (aw) { if (SP.active && trackKey(SP.q[SP.idx]) === k0) { meta.artwork = aw; try { navigator.mediaSession.metadata = new MediaMetadata(meta); } catch (e) {} } });
       navigator.mediaSession.metadata = new MediaMetadata(meta);
       navigator.mediaSession.playbackState = SP.el.paused ? 'paused' : 'playing';
     } catch (e) {}
@@ -853,7 +906,7 @@
     var it = P.plan[P.idx];
     try {
       var meta2 = { title: Q.surahName(it.s) + ' · verset ' + it.a, artist: reciterName(itemRec(it)), album: P.title || 'Hifz' };
-      meta2.artwork = mediaArt(it.s, 'Verset ' + it.a, function (aw) { if (P.playing && P.plan[P.idx] === it) { meta2.artwork = aw; try { navigator.mediaSession.metadata = new MediaMetadata(meta2); } catch (e) {} } });
+      meta2.artwork = mediaArt(it.s, Q.surahName(it.s) + ' · verset ' + it.a, verseRec(it), function (aw) { if (P.playing && P.plan[P.idx] === it) { meta2.artwork = aw; try { navigator.mediaSession.metadata = new MediaMetadata(meta2); } catch (e) {} } });
       navigator.mediaSession.metadata = new MediaMetadata(meta2);
       navigator.mediaSession.playbackState = P.paused ? 'paused' : 'playing';
     } catch (e) {}
@@ -963,14 +1016,14 @@
       var h = '<div class="page">' + listenTabs() + '<h1>Écouter le Coran</h1>';
       if (l.last) {
         var lt = l.last, lp = l.pos[trackKey(lt)];
-        h += '<button class="card link alt" id="resume" style="text-align:left;width:100%"><div class="icon-box" style="background:var(--gold-soft)">' + ic('play', 22, 'var(--gold)') + '</div>' +
+        h += '<button class="card link alt" id="resume" style="text-align:left;width:100%">' + coverImg({ id: lt.r }, 48, 'rc-thumb') +
           '<div style="flex:1;min-width:0"><div class="muted small">' + (lp ? 'Reprendre à ' + fmtT(lp) : 'Réécouter') + '</div><div style="font-weight:600;margin-top:2px">' + esc(Q.surahName(lt.s)) + ' · ' + esc(lt.rn) + '</div></div>' +
           '<div class="ar-name" style="font-size:22px">' + esc(Q.surahAr(lt.s)) + '</div></button>';
       }
       h += '<div class="row between"><h2>Récitateurs favoris</h2><a href="#/listen/reciters" class="small">Tous les récitateurs ›</a></div><div class="rc-grid">' +
         l.fav.map(function (id) {
           var r = rcById(id), name = r ? r.name : (NICE[id] || 'Récitateur ' + id);
-          return '<a class="rc-card" href="#/listen/r/' + id + '">' + avatar(name, 54) + '<b>' + esc(name) + '</b>' + (r && r.ar ? '<span class="ar-name" style="font-size:14px">' + esc(r.ar) + '</span>' : '') + '</a>';
+          return '<a class="rc-card" href="#/listen/r/' + id + '">' + coverImg({ id: id }, 96, 'rc-cover') + '<b>' + esc(name) + '</b></a>';
         }).join('') + '</div>';
       h += '<div class="row between"><h2>Mes playlists</h2><button class="btn sm ghost" id="newPl">' + ic('plus', 15) + ' Nouvelle</button></div>';
       if (!l.playlists.length) h += '<div class="muted small">Crée une playlist, puis ajoute des sourates avec le bouton + depuis la page d\'un récitateur.</div>';
@@ -1028,7 +1081,7 @@
         list.filter(function (r) { return A.rcAll || !RIW_RE[RIW()] || r.moshaf.some(function (m) { return RIW_RE[RIW()].test(m.name); }); }).map(function (r) {
           var fav = l.fav.indexOf(r.id) >= 0, m = defMoshaf(r);
           return '<div class="card row" data-q="' + esc((r.name + ' ' + r.ar).toLowerCase()) + '" style="padding:8px 10px;gap:10px">' +
-            '<a href="#/listen/r/' + r.id + '" class="row" style="flex:1;min-width:0;text-decoration:none;color:inherit;gap:10px">' + avatar(r.name, 40) +
+            '<a href="#/listen/r/' + r.id + '" class="row" style="flex:1;min-width:0;text-decoration:none;color:inherit;gap:10px">' + coverImg(r, 44, 'rc-thumb') +
             '<span style="min-width:0"><b style="font-size:14px;display:block">' + esc(r.name) + '</b><span class="muted xs">' + esc(r.ar) + ' · ' + m.list.length + ' sourates</span></span></a>' +
             '<button class="iconbtn sm" data-fav="' + r.id + '" aria-label="' + (fav ? 'Retirer des favoris' : 'Ajouter aux favoris') + '" style="color:' + (fav ? 'var(--gold)' : 'var(--muted)') + '">' + ic(fav ? 'heartf' : 'heart', 16) + '</button></div>';
         }).join('') + '</div></div>';
@@ -1056,7 +1109,7 @@
         var m = moshafFor(r), l = LS(), fav = l.fav.indexOf(r.id) >= 0;
         var tracks = m.list.slice().sort(function (a, b) { return a - b; }).map(function (s) { return mkTrack(r, m, s); });
         var h = '<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div>' +
-          '<div class="col" style="align-items:center;gap:8px;text-align:center">' + avatar(r.name, 88) + '<h1>' + esc(r.name) + '</h1>' +
+          '<div class="col" style="align-items:center;gap:8px;text-align:center">' + coverImg(r, 180, 'rc-hero') + '<h1>' + esc(r.name) + '</h1>' +
           (r.ar ? '<div class="ar-name" style="font-size:22px">' + esc(r.ar) + '</div>' : '') + '<div class="muted small">' + tracks.length + ' sourates</div></div>' +
           (r.moshaf.length > 1 ? '<label class="field">Récitation<select id="msh">' + r.moshaf.map(function (x) { return '<option value="' + x.id + '"' + (x.id === m.id ? ' selected' : '') + '>' + esc(x.name) + ' (' + x.list.length + ')</option>'; }).join('') + '</select></label>' : '') +
           '<div class="row"><button class="btn" id="playAllR" style="flex:1">' + ic('play', 16) + ' Tout lire</button><button class="btn ghost" id="shuf" style="flex:1">' + ic('shuffle', 16) + ' Aléatoire</button>' +
@@ -1138,7 +1191,7 @@
     h += '</div>';
     mount(h, null);
     renderMini(); spTick();
-    makeArt(t.s, t.rn).then(function (u) { var im = document.getElementById('npArt'); if (im) im.src = u; }).catch(function () {});
+    makeArt(t.s, Q.surahName(t.s), trackRec(t)).then(function (u) { var im = document.getElementById('npArt'); if (im) im.src = u; }).catch(function () {});
     var sk = document.getElementById('npSeek');
     sk.addEventListener('input', function () { sk.dataset.drag = '1'; document.getElementById('npCur').textContent = fmtT(+sk.value); spSeekFill(); });
     sk.addEventListener('change', function () { delete sk.dataset.drag; SP.el.currentTime = +sk.value; });
@@ -1713,7 +1766,7 @@
           '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       } else if (cat === 'about') {
         h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
-          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 11 (lecteur, minuteur, thèmes Rose/Prune)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 12 (pochettes des récitateurs)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
           '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
           '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>';
       }
