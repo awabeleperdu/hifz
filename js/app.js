@@ -41,11 +41,36 @@
     list: '<path d="M8 6h13M8 12h13M8 18h9"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
     up: '<path d="m6 14 6-6 6 6"/>',
+    learn: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/><path d="M22 9v6"/>',
+    listen: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/>',
+    palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-1.2-1-1.5-1-2.5s.8-1.5 2-1.5h2A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="11" cy="7.5" r="1"/><circle cx="15.5" cy="8.5" r="1"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.5V14"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>',
+    shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/>',
+    data: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
+    phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+    share: '<path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+    dots: '<circle cx="12" cy="5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r=".6" fill="currentColor"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
   };
   function ic(n, size, color) {
-    return '<svg width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="' + (color || 'currentColor') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[n] + '</svg>';
+    return '<svg width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor"' + (color ? ' style="color:' + color + '"' : '') + ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[n] + '</svg>';
   }
+
+  // ---------- thèmes ----------
+  var THEMES = [['nuit', 'Nuit', '#0E1512', '#D9B26F', '#16201B'], ['clair', 'Clair', '#F5F2EA', '#8C5E14', '#FFFFFF'], ['sable', 'Sable', '#F1E7D2', '#8A5A14', '#F8F0DE'],
+    ['bleu', 'Nuit bleue', '#0D1220', '#E2B96F', '#141B2D'], ['noir', 'Noir (OLED)', '#000000', '#D9B26F', '#0B0B0B']];
+  function applyTheme(th) {
+    var x = THEMES.filter(function (y) { return y[0] === th; })[0] || THEMES[0];
+    document.documentElement.setAttribute('data-theme', x[0]);
+    try { localStorage.setItem('hifz:theme', x[0]); } catch (e) {}
+    var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', x[2]);
+  }
+  try { applyTheme(localStorage.getItem('hifz:theme') || 'nuit'); } catch (e) {}
+  function isStandalone() { return !!(window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)); }
+  function isIOS() { var ua = navigator.userAgent || ''; return /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); A.bip = e; });
+  window.addEventListener('appinstalled', function () { A.bip = null; try { localStorage.setItem('hifz:installSeen', '1'); } catch (e) {} toast('Appli installée ✓'); });
 
   // ---------- progression ----------
   function rebuildArr() { A.arr = Q.toArray(D().progress); }
@@ -184,10 +209,15 @@
 
   // ---------- rendu général ----------
   function nav(on) {
-    var items = [['home', '#/home', 'Accueil'], ['read', '#/read', 'Lire'], ['map', '#/map', 'Carte'], ['goal', '#/goal', 'Programme'], ['review', '#/review', 'Révision'], ['user', '#/profile', 'Profil']];
+    var items = [['home', '#/home', 'Accueil'], ['learn', '#/map', 'Apprendre'], ['read', '#/read', 'Lire'], ['listen', '#/listen', 'Écouter'], ['user', '#/profile', 'Profil']];
     return '<nav class="tabs"><div class="in">' + items.map(function (it) {
       return '<a href="' + it[1] + '" class="' + (on === it[0] ? 'on' : '') + '">' + ic(it[0]) + it[2] + '</a>';
     }).join('') + '</div></nav>';
+  }
+  function learnTabs(on) {
+    return '<div class="seg">' + [['map', '#/map', 'Sourates'], ['goal', '#/goal', 'Programme'], ['review', '#/review', 'Révision']].map(function (x) {
+      return '<button data-go="' + x[1] + '" class="' + (on === x[0] ? 'on' : '') + '">' + x[2] + '</button>';
+    }).join('') + '</div>';
   }
   function mount(html, on) {
     if (A.io) { A.io.disconnect(); A.io = null; }
@@ -202,7 +232,7 @@
     var signup = A.authMode === 'signup';
     mount('<div class="page" style="padding-top:48px;gap:22px">' +
       '<div class="col logo" style="align-items:center;gap:10px">' +
-      '<svg width="68" height="68" viewBox="0 0 72 72" aria-hidden="true"><rect x="10" y="10" width="52" height="52" rx="6" fill="none" stroke="#D9B26F" stroke-width="2"/><rect x="10" y="10" width="52" height="52" rx="6" fill="none" stroke="#D9B26F" stroke-width="2" transform="rotate(45 36 36)"/><circle cx="36" cy="36" r="9" fill="#D9B26F"/></svg>' +
+      '<svg width="68" height="68" viewBox="0 0 72 72" aria-hidden="true"><rect x="10" y="10" width="52" height="52" rx="6" fill="none" style="stroke:var(--gold)" stroke-width="2"/><rect x="10" y="10" width="52" height="52" rx="6" fill="none" style="stroke:var(--gold)" stroke-width="2" transform="rotate(45 36 36)"/><circle cx="36" cy="36" r="9" style="fill:var(--gold)"/></svg>' +
       '<div class="ar-name" style="font-size:30px;line-height:1">حفظ</div><h1>Hifz</h1>' +
       '<div class="muted" style="font-size:14px;text-align:center">Suis ta mémorisation du Coran, verset par verset.</div></div>' +
       '<form id="authf" class="col" style="gap:12px">' +
@@ -248,10 +278,10 @@
   // ---------- accueil ----------
   function ring(p) {
     var C = 2 * Math.PI * 50, len = Math.max(0, Math.min(100, p)) / 100 * C;
-    return '<svg width="116" height="116" viewBox="0 0 120 120" role="img" aria-label="' + pct(p) + ' % du Coran"><circle cx="60" cy="60" r="50" fill="none" stroke="#24332B" stroke-width="10"/>' +
-      (len > 0 ? '<circle cx="60" cy="60" r="50" fill="none" stroke="#D9B26F" stroke-width="10" stroke-dasharray="' + Math.max(len, 1).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 60 60)" stroke-linecap="round"/>' : '') +
-      '<text x="60" y="60" text-anchor="middle" fill="#EEF2EE" font-family="Inter" font-size="' + (p >= 10 ? 22 : 24) + '" font-weight="700">' + pct(p) + '%</text>' +
-      '<text x="60" y="78" text-anchor="middle" fill="#A3B1A9" font-family="Inter" font-size="11">du Coran</text></svg>';
+    return '<svg width="116" height="116" viewBox="0 0 120 120" role="img" aria-label="' + pct(p) + ' % du Coran"><circle cx="60" cy="60" r="50" fill="none" style="stroke:var(--line)" stroke-width="10"/>' +
+      (len > 0 ? '<circle cx="60" cy="60" r="50" fill="none" style="stroke:var(--gold)" stroke-width="10" stroke-dasharray="' + Math.max(len, 1).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 60 60)" stroke-linecap="round"/>' : '') +
+      '<text x="60" y="60" text-anchor="middle" style="fill:var(--text)" font-family="Inter" font-size="' + (p >= 10 ? 22 : 24) + '" font-weight="700">' + pct(p) + '%</text>' +
+      '<text x="60" y="78" text-anchor="middle" style="fill:var(--muted)" font-family="Inter" font-size="11">du Coran</text></svg>';
   }
   function viewHome() {
     var st = Q.stats(A.arr), d = D(), mode = S().pct;
@@ -262,26 +292,26 @@
     var h = '<div class="page">' +
       '<div class="row between"><div><div class="muted" style="font-size:13px">' + esc(fmtDate(today(), { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' +
       '<h1 style="margin-top:2px">Salam' + name + '</h1></div>' +
-      '<div class="pill">' + ic('flame', 16, '#D9B26F') + streak() + ' j</div></div>' +
+      '<div class="pill">' + ic('flame', 16, 'var(--gold)') + streak() + ' j</div></div>' +
       iosBanner() +
       (Store.mode === 'local' ? '<div class="card small muted">Mode local : pas encore de Firebase configuré, tes données restent sur cet appareil.</div>' : '') +
       '<div class="card row" style="gap:16px">' + ring(main) +
       '<div class="col" style="gap:8px;flex:1"><div><div style="font-size:22px;font-weight:700">' + st.mem + ' <span class="muted" style="font-size:13px;font-weight:500">versets</span></div>' +
       '<div class="muted small">sur 6 236 · ' + pct(st.pages) + ' pages sur 604</div>' +
       '<div class="muted xs" style="margin-top:2px">' + (mode === 'pages' ? pct(st.pctVerses) + ' % en nombre de versets' : pct(st.pctPages) + ' % en pages') + '</div></div>' +
-      '<div class="small row"><span class="sw" style="background:#D9B26F"></span>Mémorisé · ' + st.surahsDone + ' sourates</div>' +
-      '<div class="small row"><span class="sw" style="background:#6B5A33"></span>En cours · ' + st.cours + ' versets</div></div></div>';
+      '<div class="small row"><span class="sw" style="background:var(--gold)"></span>Mémorisé · ' + st.surahsDone + ' sourates</div>' +
+      '<div class="small row"><span class="sw" style="background:var(--partial)"></span>En cours · ' + st.cours + ' versets</div></div></div>';
 
     h += '<h2>Aujourd\'hui</h2>';
     if (!d.goal) {
-      h += '<a class="card link alt" href="#/goal"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('goal', 22, '#D9B26F') + '</div><div style="flex:1"><div style="font-weight:600">Fixe ton objectif</div><div class="muted small">L\'appli te calcule un programme jour par jour</div></div>' + ic('next', 18, '#A3B1A9') + '</a>';
+      h += '<a class="card link alt" href="#/goal"><div class="icon-box" style="background:var(--gold-soft)">' + ic('goal', 22, 'var(--gold)') + '</div><div style="flex:1"><div style="font-weight:600">Fixe ton objectif</div><div class="muted small">L\'appli te calcule un programme jour par jour</div></div>' + ic('next', 18, 'var(--muted)') + '</a>';
     } else if (portion.rest) {
       h += '<div class="card alt"><div style="font-weight:600">Jour de repos</div><div class="muted small">Pas de nouveau verset aujourd\'hui, profites-en pour réviser.</div></div>';
     } else if (portion.empty) {
       h += '<div class="card alt"><div style="font-weight:600">Objectif atteint, ma shaa Allah</div><div class="muted small">Fixe-toi un nouvel objectif dans Programme.</div></div>';
     } else {
       var first = Q.sa(portion.list[0]);
-      h += '<div class="card alt col" style="gap:12px"><div class="row" style="gap:14px"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic(portion.finished ? 'check' : 'plus', 22, '#D9B26F') + '</div>' +
+      h += '<div class="card alt col" style="gap:12px"><div class="row" style="gap:14px"><div class="icon-box" style="background:var(--gold-soft)">' + ic(portion.finished ? 'check' : 'plus', 22, 'var(--gold)') + '</div>' +
         '<div style="flex:1"><div class="muted small">Nouveau · ' + portion.list.length + ' verset' + (portion.list.length > 1 ? 's' : '') + (portion.finished ? ' · fait ✓' : '') + '</div>' +
         '<div style="font-weight:600;margin-top:2px">' + esc(labelRange(portion.list)) + '</div></div>' +
         '<div class="ar-name" style="font-size:22px">' + esc(Q.surahAr(first[0])) + '</div></div>' +
@@ -289,18 +319,18 @@
         (portion.finished ? '' : '<button class="btn sm" style="flex:1" id="learned">' + ic('check', 16) + ' J\'ai appris</button>') + '</div></div>';
     }
     var rvDone = rv.doneToday.length;
-    h += '<a class="card link alt" href="#/review"><div class="icon-box" style="background:rgba(78,201,148,.14)">' + ic('review', 22, '#4EC994') + '</div><div style="flex:1">' +
+    h += '<a class="card link alt" href="#/review"><div class="icon-box" style="background:var(--green-soft)">' + ic('review', 22, 'var(--green)') + '</div><div style="flex:1">' +
       '<div class="muted small">Révision · ' + (rv.list.length ? rv.list.length + ' page' + (rv.list.length > 1 ? 's' : '') + ' · ~' + rv.list.length * 4 + ' min' : (rvDone ? rvDone + ' faite' + (rvDone > 1 ? 's' : '') + ' ✓' : 'rien à réviser')) + '</div>' +
-      '<div style="font-weight:600;margin-top:2px">' + (rv.list.length ? esc(rv.list.slice(0, 2).map(function (p) { return pageLabel(+p); }).join(' · ')) : (st.mem ? 'Tout est à jour' : 'Marque ce que tu connais déjà')) + '</div></div>' + ic('next', 18, '#A3B1A9') + '</a>';
+      '<div style="font-weight:600;margin-top:2px">' + (rv.list.length ? esc(rv.list.slice(0, 2).map(function (p) { return pageLabel(+p); }).join(' · ')) : (st.mem ? 'Tout est à jour' : 'Marque ce que tu connais déjà')) + '</div></div>' + ic('next', 18, 'var(--muted)') + '</a>';
 
     var rl = d.reading && d.reading.last;
-    h += '<a class="card link alt" href="#/read' + (rl ? '/' + rl.s + '/' + rl.a : '') + '"><div class="icon-box" style="background:rgba(127,179,240,.14)">' + ic('book', 22, '#7FB3F0') + '</div><div style="flex:1">' +
+    h += '<a class="card link alt" href="#/read' + (rl ? '/' + rl.s + '/' + rl.a : '') + '"><div class="icon-box" style="background:var(--blue-soft)">' + ic('book', 22, 'var(--blue)') + '</div><div style="flex:1">' +
       '<div class="muted small">Lecture' + (d.log[today()] && d.log[today()].rd ? ' · ' + d.log[today()].rd + ' versets lus aujourd\'hui' : '') + '</div>' +
-      '<div style="font-weight:600;margin-top:2px">' + (rl ? 'Reprendre : ' + esc(Q.surahName(rl.s)) + ' · v. ' + rl.a : 'Lire le Coran') + '</div></div>' + ic('next', 18, '#A3B1A9') + '</a>';
+      '<div style="font-weight:600;margin-top:2px">' + (rl ? 'Reprendre : ' + esc(Q.surahName(rl.s)) + ' · v. ' + rl.a : 'Lire le Coran') + '</div></div>' + ic('next', 18, 'var(--muted)') + '</a>';
     if (d.goal) {
       var gi = goalInfo(d.goal), gp = gi.total ? gi.done / gi.total * 100 : 0;
       h += '<a class="card col" href="#/goal" style="text-decoration:none;color:inherit;gap:10px"><div class="row between"><div style="font-size:14px;font-weight:600">Objectif · ' + esc(goalTitle(d.goal)) + '</div>' +
-        '<div style="font-size:13px;color:#D9B26F;font-weight:600;white-space:nowrap">' + Math.round(gp) + ' %</div></div>' +
+        '<div style="font-size:13px;color:var(--gold);font-weight:600;white-space:nowrap">' + Math.round(gp) + ' %</div></div>' +
         '<div class="bar"><i style="width:' + gp + '%"></i></div>' +
         '<div class="muted small">' + (gi.late ? 'Date dépassée : mets à jour ta date' : gi.remaining + ' versets restants · ' + gi.per + ' / séance') + '</div></a>';
     }
@@ -325,7 +355,7 @@
   function cellClass(r) { return r.mem === r.tot ? 'full' : (r.mem + r.cours) > 0 ? 'part' : ''; }
   function viewMap() {
     var mode = A.mapMode, st = Q.stats(A.arr);
-    var h = '<div class="page"><div class="row between"><h1>Carte du Coran</h1><div class="muted small">' + pct(S().pct === 'pages' ? st.pctPages : st.pctVerses) + ' %</div></div>' +
+    var h = '<div class="page">' + learnTabs('map') + '<div class="row between"><h1>Carte du Coran</h1><div class="muted small">' + pct(S().pct === 'pages' ? st.pctPages : st.pctVerses) + ' %</div></div>' +
       '<div class="seg">' + [['juz', 'Juz · 30'], ['hizb', 'Hizb · 60'], ['sour', 'Sourates · 114']].map(function (t) {
         return '<button data-mode="' + t[0] + '" class="' + (mode === t[0] ? 'on' : '') + '">' + t[1] + '</button>';
       }).join('') + '</div>';
@@ -338,10 +368,10 @@
       var p = Math.round(c.r.mem / c.r.tot * 100);
       return '<button class="cell ' + cellClass(c.r) + (A.mapSel === c.n ? ' sel' : '') + '" data-n="' + c.n + '" style="height:' + size + 'px;font-size:' + (mode === 'juz' ? 15 : 11) + 'px" aria-label="' + (mode === 'juz' ? 'Juz ' : mode === 'hizb' ? 'Hizb ' : 'Sourate ') + c.n + ', ' + p + ' %">' + c.n + '</button>';
     }).join('') + '</div>' +
-      '<div class="legend"><span><i class="sw" style="background:#D9B26F"></i>Mémorisé</span><span><i class="sw" style="background:#6B5A33"></i>Partiel</span><span><i class="sw" style="background:#1C2822;border:1px solid #2A3A31"></i>À apprendre</span></div>';
+      '<div class="legend"><span><i class="sw" style="background:var(--gold)"></i>Mémorisé</span><span><i class="sw" style="background:var(--partial)"></i>Partiel</span><span><i class="sw" style="background:var(--card);border:1px solid var(--line2)"></i>À apprendre</span></div>';
     if (RIW() !== 'hafs') h += '<div class="muted xs">Juz, hizb et pages suivent le découpage du mushaf de Médine (Hafs). Dans un mushaf ' + RIW_NAME[RIW()] + ' maghrébin, les limites de hizb peuvent différer légèrement, et les huitièmes (thumun) ne sont pas affichés.</div>';
     h += '<div id="detail"></div></div>';
-    mount(h, 'map');
+    mount(h, 'learn');
     bind('.seg button', 'click', function (el) { A.mapMode = el.dataset.mode; A.mapSel = null; viewMap(); });
     bind('.cell', 'click', function (el) {
       var n = +el.dataset.n;
@@ -367,7 +397,7 @@
       var sr = Q.surahRange(s), a = Math.max(sr[0], r[0]), b = Math.min(sr[1], r[1]);
       var x = Q.rangePct(A.arr, [a, b]), from = a - sr[0] + 1, to = b - sr[0] + 1, partial = from > 1 || to < Q.surahLen(s);
       h += '<a href="#/s/' + s + '/' + from + '" style="text-decoration:none;color:inherit" class="col"><div class="row between small" style="font-size:13px"><span>' + s + ' · ' + esc(Q.surahName(s)) + (partial ? ' <span class="muted">(' + from + '–' + to + ')</span>' : '') + '</span>' +
-        '<span style="color:' + (x.mem === x.tot ? '#D9B26F' : '#A3B1A9') + '">' + x.mem + ' / ' + x.tot + (x.cours ? ' · ' + x.cours + ' en cours' : '') + '</span></div>' +
+        '<span style="color:' + (x.mem === x.tot ? 'var(--gold)' : 'var(--muted)') + '">' + x.mem + ' / ' + x.tot + (x.cours ? ' · ' + x.cours + ' en cours' : '') + '</span></div>' +
         '<div class="bar thin"><i style="width:' + (x.mem / x.tot * 100) + '%"></i><i class="p" style="width:' + (x.cours / x.tot * 100) + '%"></i></div></a>';
     });
     h += '<div class="row"><button class="btn sm ghost" id="markAll" style="flex:1">Tout marquer mémorisé</button><button class="btn sm ghost" id="clearAll" style="flex:1">Tout effacer</button></div></div>';
@@ -699,7 +729,7 @@
     mini.innerHTML = '<div class="in">' + (sp ? '<div class="mbar"><i id="miniBar"></i></div>' : '') +
       '<button class="mtitle" data-m="open" aria-label="Ouvrir"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></button>' +
       '<button class="iconbtn sm" data-m="prev" aria-label="Précédent">' + ic('back', 16) + '</button>' +
-      '<button class="iconbtn" data-m="pp" aria-label="' + (paused ? 'Lecture' : 'Pause') + '" style="background:#D9B26F;color:#1A1408;border:0">' + ic(paused ? 'play' : 'pause', 18) + '</button>' +
+      '<button class="iconbtn" data-m="pp" aria-label="' + (paused ? 'Lecture' : 'Pause') + '" style="background:var(--gold);color:var(--gold-ink);border:0">' + ic(paused ? 'play' : 'pause', 18) + '</button>' +
       '<button class="iconbtn sm" data-m="next" aria-label="Suivant">' + ic('next', 16) + '</button>' +
       '<button class="iconbtn sm" data-m="stop" aria-label="Arrêter">' + ic('x', 15) + '</button></div>';
     if (sp) spTick();
@@ -763,8 +793,8 @@
   }
   function dlButton(t) {
     var k = trackKey(t);
-    if (SDL.key === k) return '<button class="iconbtn sm" data-dl="' + esc(k) + '" aria-label="Téléchargement en cours" style="font-size:10px;font-weight:700;color:#D9B26F">' + SDL.pct + '%</button>';
-    if (isDl(t)) return '<button class="iconbtn sm" data-undl="' + esc(k) + '" aria-label="Téléchargé (toucher pour supprimer)" style="color:#4EC994">' + ic('check', 15) + '</button>';
+    if (SDL.key === k) return '<button class="iconbtn sm" data-dl="' + esc(k) + '" aria-label="Téléchargement en cours" style="font-size:10px;font-weight:700;color:var(--gold)">' + SDL.pct + '%</button>';
+    if (isDl(t)) return '<button class="iconbtn sm" data-undl="' + esc(k) + '" aria-label="Téléchargé (toucher pour supprimer)" style="color:var(--green)">' + ic('check', 15) + '</button>';
     return '<button class="iconbtn sm" data-dl="' + esc(k) + '" aria-label="Télécharger">' + ic('down', 15) + '</button>';
   }
   // branche les boutons ▶ / + / ⬇ d'une liste de pistes (tracks = tableau, index dans data-i)
@@ -810,7 +840,7 @@
       p.items.push(t); Store.save(); sh.remove(); toast('Ajouté à « ' + p.name + ' »');
     }));
   }
-  function listenTabs() { return '<div class="seg"><button data-go="#/read">Lire</button><button class="on" data-go="#/listen">Écouter</button></div>'; }
+  function listenTabs() { return ''; }
 
   function viewListenHome() {
     var l = LS();
@@ -818,7 +848,7 @@
       var h = '<div class="page">' + listenTabs() + '<h1>Écouter le Coran</h1>';
       if (l.last) {
         var lt = l.last, lp = l.pos[trackKey(lt)];
-        h += '<button class="card link alt" id="resume" style="text-align:left;width:100%"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('play', 22, '#D9B26F') + '</div>' +
+        h += '<button class="card link alt" id="resume" style="text-align:left;width:100%"><div class="icon-box" style="background:var(--gold-soft)">' + ic('play', 22, 'var(--gold)') + '</div>' +
           '<div style="flex:1;min-width:0"><div class="muted small">' + (lp ? 'Reprendre à ' + fmtT(lp) : 'Réécouter') + '</div><div style="font-weight:600;margin-top:2px">' + esc(Q.surahName(lt.s)) + ' · ' + esc(lt.rn) + '</div></div>' +
           '<div class="ar-name" style="font-size:22px">' + esc(Q.surahAr(lt.s)) + '</div></button>';
       }
@@ -830,8 +860,8 @@
       h += '<div class="row between"><h2>Mes playlists</h2><button class="btn sm ghost" id="newPl">' + ic('plus', 15) + ' Nouvelle</button></div>';
       if (!l.playlists.length) h += '<div class="muted small">Crée une playlist, puis ajoute des sourates avec le bouton + depuis la page d\'un récitateur.</div>';
       l.playlists.forEach(function (p) {
-        h += '<a class="card row" href="#/listen/p/' + p.id + '" style="text-decoration:none;color:inherit;padding:10px 14px"><div class="icon-box" style="background:#24332B">' + ic('list', 20, '#D9B26F') + '</div>' +
-          '<div style="flex:1"><b style="font-size:14px">' + esc(p.name) + '</b><div class="muted xs">' + p.items.length + ' sourate' + (p.items.length > 1 ? 's' : '') + '</div></div>' + ic('next', 16, '#A3B1A9') + '</a>';
+        h += '<a class="card row" href="#/listen/p/' + p.id + '" style="text-decoration:none;color:inherit;padding:10px 14px"><div class="icon-box" style="background:var(--line)">' + ic('list', 20, 'var(--gold)') + '</div>' +
+          '<div style="flex:1"><b style="font-size:14px">' + esc(p.name) + '</b><div class="muted xs">' + p.items.length + ' sourate' + (p.items.length > 1 ? 's' : '') + '</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       });
       var dl = sdlList();
       if (dl.length) {
@@ -842,7 +872,7 @@
       if (l.recent.length) h += '<h2>Écoutées récemment</h2><div class="col" style="gap:6px" id="recRows">' + l.recent.slice(0, 6).map(function (t, i) { return trackRow(t, 'r' + i); }).join('') + '</div>';
       h += '<a class="btn ghost block" href="#/listen/portions">' + ic('down', 16) + ' Portions verset par verset (hors-ligne)</a>' +
         '<div class="muted xs" style="text-align:center">Sourates complètes : mp3quran.net · Une sourate = un fichier, donc aucune coupure.</div></div>';
-      mount(h, 'read');
+      mount(h, 'listen');
       bind('[data-go]', 'click', function (el) { location.hash = el.dataset.go; });
       bind('#resume', 'click', function () { spPlay([l.last], 0, { resume: true }); });
       bind('#newPl', 'click', function () {
@@ -872,7 +902,7 @@
   }
 
   function viewReciters() {
-    mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a><h1 style="font-size:21px">Récitateurs</h1></div><div class="empty">Chargement de la liste…</div></div>', 'read');
+    mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a><h1 style="font-size:21px">Récitateurs</h1></div><div class="empty">Chargement de la liste…</div></div>', 'listen');
     loadReciters().then(function (list) {
       if (A.view !== 'reciters') return;
       var l = LS();
@@ -885,9 +915,9 @@
           return '<div class="card row" data-q="' + esc((r.name + ' ' + r.ar).toLowerCase()) + '" style="padding:8px 10px;gap:10px">' +
             '<a href="#/listen/r/' + r.id + '" class="row" style="flex:1;min-width:0;text-decoration:none;color:inherit;gap:10px">' + avatar(r.name, 40) +
             '<span style="min-width:0"><b style="font-size:14px;display:block">' + esc(r.name) + '</b><span class="muted xs">' + esc(r.ar) + ' · ' + m.list.length + ' sourates</span></span></a>' +
-            '<button class="iconbtn sm" data-fav="' + r.id + '" aria-label="' + (fav ? 'Retirer des favoris' : 'Ajouter aux favoris') + '" style="color:' + (fav ? '#D9B26F' : '#A3B1A9') + '">' + ic(fav ? 'heartf' : 'heart', 16) + '</button></div>';
+            '<button class="iconbtn sm" data-fav="' + r.id + '" aria-label="' + (fav ? 'Retirer des favoris' : 'Ajouter aux favoris') + '" style="color:' + (fav ? 'var(--gold)' : 'var(--muted)') + '">' + ic(fav ? 'heartf' : 'heart', 16) + '</button></div>';
         }).join('') + '</div></div>';
-      mount(h, 'read');
+      mount(h, 'listen');
       bind('#rcRiw', 'change', function (el) { A.rcAll = !el.checked; viewReciters(); });
       bind('#rcSearch', 'input', function (el) {
         var q = el.value.trim().toLowerCase();
@@ -897,13 +927,13 @@
         var id = +el.dataset.fav, i = l.fav.indexOf(id);
         if (i >= 0) l.fav.splice(i, 1); else l.fav.push(id);
         Store.save(); var on = i < 0;
-        el.style.color = on ? '#D9B26F' : '#A3B1A9'; el.innerHTML = ic(on ? 'heartf' : 'heart', 16); toast(on ? 'Ajouté aux favoris' : 'Retiré des favoris');
+        el.style.color = on ? 'var(--gold)' : 'var(--muted)'; el.innerHTML = ic(on ? 'heartf' : 'heart', 16); toast(on ? 'Ajouté aux favoris' : 'Retiré des favoris');
       });
     }).catch(function (e) { showError('Récitateurs (connexion ?)', e); });
   }
 
   function viewReciter(rid) {
-    mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div><div class="empty">Chargement…</div></div>', 'read');
+    mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div><div class="empty">Chargement…</div></div>', 'listen');
     loadReciters().then(function () {
       if (A.view !== 'r:' + rid) return;
       var r = rcById(rid); if (!r) { showError('Récitateur', { message: 'Introuvable (id ' + rid + ')' }); return; }
@@ -915,10 +945,10 @@
           (r.ar ? '<div class="ar-name" style="font-size:22px">' + esc(r.ar) + '</div>' : '') + '<div class="muted small">' + tracks.length + ' sourates</div></div>' +
           (r.moshaf.length > 1 ? '<label class="field">Récitation<select id="msh">' + r.moshaf.map(function (x) { return '<option value="' + x.id + '"' + (x.id === m.id ? ' selected' : '') + '>' + esc(x.name) + ' (' + x.list.length + ')</option>'; }).join('') + '</select></label>' : '') +
           '<div class="row"><button class="btn" id="playAllR" style="flex:1">' + ic('play', 16) + ' Tout lire</button><button class="btn ghost" id="shuf" style="flex:1">' + ic('shuffle', 16) + ' Aléatoire</button>' +
-          '<button class="iconbtn" id="favR" aria-label="Favori" style="color:' + (fav ? '#D9B26F' : '#A3B1A9') + '">' + ic(fav ? 'heartf' : 'heart', 18) + '</button></div>' +
+          '<button class="iconbtn" id="favR" aria-label="Favori" style="color:' + (fav ? 'var(--gold)' : 'var(--muted)') + '">' + ic(fav ? 'heartf' : 'heart', 18) + '</button></div>' +
           '<input type="text" id="sSearch" placeholder="Chercher une sourate…"><div class="col" style="gap:6px" id="tList">' +
           tracks.map(function (t, i) { return trackRow(t, i).replace('class="card row track', 'data-q="' + esc((t.s + ' ' + Q.surahName(t.s)).toLowerCase()) + '" class="card row track'); }).join('') + '</div></div>';
-        mount(h, 'read');
+        mount(h, 'listen');
         var title = r.name;
         bindTracks(tracks, title, draw);
         bind('#playAllR', 'click', function () { spPlay(tracks, 0, { title: title }); });
@@ -946,8 +976,8 @@
       h += '<div class="col" style="gap:6px">' + p.items.map(function (t, i) {
         return trackRow(t, i, '<button class="iconbtn sm" data-up="' + i + '" aria-label="Monter"' + (i ? '' : ' disabled') + '>' + ic('up', 14) + '</button>' +
           '<button class="iconbtn sm" data-rm="' + i + '" aria-label="Retirer">' + ic('x', 14) + '</button>').replace('<button class="iconbtn sm" data-add="' + i + '" aria-label="Ajouter à une playlist">' + ic('plus', 15) + '</button>', '');
-      }).join('') + '</div><button class="btn ghost block" id="plDel" style="color:#E8A08F">Supprimer la playlist</button></div>';
-      mount(h, 'read');
+      }).join('') + '</div><button class="btn ghost block" id="plDel" style="color:var(--red-t)">Supprimer la playlist</button></div>';
+      mount(h, 'listen');
       bindTracks(p.items, p.name, draw);
       bind('#plPlay', 'click', function () { spPlay(p.items, 0, { title: p.name }); });
       bind('#plShuf', 'click', function () { spPlay(p.items, 0, { title: p.name, shuffle: true }); });
@@ -961,7 +991,7 @@
 
   function viewNow() {
     if (!SP.active) {
-      mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div><div class="empty">Rien en cours de lecture.<br><a href="#/listen">Choisir une sourate</a></div></div>', 'read');
+      mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div><div class="empty">Rien en cours de lecture.<br><a href="#/listen">Choisir une sourate</a></div></div>', 'listen');
       return;
     }
     var t = SP.q[SP.idx], rep = { off: 'Répéter : non', all: 'Répéter : tout', one: 'Répéter : cette sourate' }[SP.repeat];
@@ -973,7 +1003,7 @@
       '<div class="row" style="justify-content:space-between;align-items:center">' +
       '<button class="iconbtn" id="npBack" aria-label="Reculer de 10 s">-10</button>' +
       '<button class="iconbtn" id="npPrev" aria-label="Précédent">' + ic('back', 22) + '</button>' +
-      '<button class="iconbtn" id="npPlay" aria-label="Lecture / pause" style="width:72px;height:72px;border-radius:50%;background:#D9B26F;color:#1A1408;border:0">' + ic(SP.el.paused ? 'play' : 'pause', 28) + '</button>' +
+      '<button class="iconbtn" id="npPlay" aria-label="Lecture / pause" style="width:72px;height:72px;border-radius:50%;background:var(--gold);color:var(--gold-ink);border:0">' + ic(SP.el.paused ? 'play' : 'pause', 28) + '</button>' +
       '<button class="iconbtn" id="npNext" aria-label="Suivant">' + ic('next', 22) + '</button>' +
       '<button class="iconbtn" id="npFwd" aria-label="Avancer de 10 s">+10</button></div>' +
       '<div class="row wrap" style="justify-content:center;gap:8px"><button class="btn sm ghost" id="npRep">' + ic('review', 14) + ' ' + rep + '</button>' +
@@ -981,7 +1011,7 @@
       '<a class="btn sm ghost" href="#/read/' + t.s + '/1">' + ic('book', 14) + ' Texte</a></div>';
     if (SP.q.length > 1) {
       h += '<h2>File d\'attente</h2><div class="col" style="gap:6px">' + SP.q.map(function (x, i) {
-        return '<button class="card row qrow' + (i === SP.idx ? ' active' : '') + '" data-qi="' + i + '" style="padding:8px 12px;text-align:left;width:100%"><span class="tnum">' + (i + 1) + '</span><span style="flex:1;min-width:0"><b style="font-size:14px">' + esc(Q.surahName(x.s)) + '</b><span class="muted xs" style="display:block">' + esc(x.rn) + '</span></span>' + (i === SP.idx ? ic('pause', 14, '#D9B26F') : '') + '</button>';
+        return '<button class="card row qrow' + (i === SP.idx ? ' active' : '') + '" data-qi="' + i + '" style="padding:8px 12px;text-align:left;width:100%"><span class="tnum">' + (i + 1) + '</span><span style="flex:1;min-width:0"><b style="font-size:14px">' + esc(Q.surahName(x.s)) + '</b><span class="muted xs" style="display:block">' + esc(x.rn) + '</span></span>' + (i === SP.idx ? ic('pause', 14, 'var(--gold)') : '') + '</button>';
       }).join('') + '</div>';
     }
     h += '</div>';
@@ -1055,14 +1085,14 @@
     if (!l.length) h += '<div class="empty">Aucun téléchargement pour l\'instant.<br>Une fois téléchargée, une sourate s\'écoute sans internet, écran verrouillé compris.</div>';
     l.forEach(function (x) {
       var full = x.from === 1 && x.to === Q.surahLen(x.s);
-      h += '<div class="card row" style="padding:10px 14px"><button class="iconbtn" data-play="' + x.id + '" aria-label="Écouter" style="background:#D9B26F;color:#1A1408;border:0">' + ic('play', 16) + '</button>' +
+      h += '<div class="card row" style="padding:10px 14px"><button class="iconbtn" data-play="' + x.id + '" aria-label="Écouter" style="background:var(--gold);color:var(--gold-ink);border:0">' + ic('play', 16) + '</button>' +
         '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">' + esc(Q.surahName(x.s)) + (full ? '' : ' · ' + x.from + '–' + x.to) + '</div>' +
         '<div class="muted xs">' + esc(reciterName(x.rec)) + ' · ' + (x.to - x.from + 1) + ' versets · ' + fmtMB(x.bytes) + '</div></div>' +
         '<button class="iconbtn sm" data-loop="' + x.id + '" aria-label="Écouter en boucle">' + ic('review', 15) + '</button>' +
         '<button class="iconbtn sm" data-del="' + x.id + '" aria-label="Supprimer">' + ic('x', 15) + '</button></div>';
     });
     h += '<div class="muted xs">Astuce : ↻ = en boucle. Le mini-lecteur reste en bas quand tu changes de page, et les boutons de l\'écran verrouillé marchent (pause, précédent, suivant).</div></div>';
-    mount(h, 'read');
+    mount(h, 'listen');
     if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(function (e) {
       var el = document.getElementById('dlUse'); if (el) el.textContent = fmtMB(e.usage || 0) + ' utilisés';
     }).catch(function () {});
@@ -1125,7 +1155,7 @@
       (RIW() !== 'hafs' || !v.tr ? '' : '<div class="tr"' + (S().translit ? '' : ' hidden') + '>' + esc(S().trStyle === 'en' ? v.tr : Q.frTranslit(v.tr)) + '</div>') +
       '<div class="fr"' + (S().trans ? '' : ' hidden') + '>' + esc(v.fr) + '</div>';
   }
-  function basmala(s) { return s !== 1 && s !== 9 ? '<div class="ar" style="text-align:center;font-size:' + (S().arSize - 2) + 'px;color:#D9B26F">' + (RIW() === 'hafs' ? 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ' : 'بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ') + '</div>' : ''; }
+  function basmala(s) { return s !== 1 && s !== 9 ? '<div class="ar" style="text-align:center;font-size:' + (S().arSize - 2) + 'px;color:var(--gold)">' + (RIW() === 'hafs' ? 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ' : 'بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ') + '</div>' : ''; }
   function credits() { return '<div class="muted xs" style="text-align:center">Lecture : ' + RIW_NAME[RIW()] + ' · Traduction : Muhammad Hamidullah (celle de Mawaqit) · Texte : ' + (RIW() === 'hafs' ? 'alquran.cloud' : 'quran-api (fawazahmed0)') + ' · Audio : everyayah.com</div>'; }
   function opts(list, val, fmt) { return list.map(function (n) { return '<option value="' + n + '"' + (n === val ? ' selected' : '') + '>' + fmt(n) + '</option>'; }).join(''); }
 
@@ -1162,7 +1192,7 @@
       '<button class="btn sm ghost" id="rApply">Appliquer</button></div>' +
       '<div class="muted xs">Choisis un état puis touche des numéros, ou applique-le à une plage.</div></div>' +
       '<div id="verses" class="col"><div class="empty">Chargement du texte…</div></div></div>';
-    mount(h, 'map');
+    mount(h, 'learn');
     updatePlayBtn();
     var VS = null;
     var renderChips = function () {
@@ -1281,15 +1311,15 @@
     for (var i = 0; i < 7; i++) { var x = L[addDays(t, -i)]; if (x) week += x.rd || 0; }
     Object.keys(rd.counts).forEach(function (s) { rd.counts[s].forEach(function (n) { total += n; }); });
     var kp = k.total / Q.N * 100;
-    var h = '<div class="page"><div class="seg"><button class="on">Lire</button><button data-go="#/listen">Écouter</button></div><h1>Lire le Coran</h1>';
+    var h = '<div class="page"><h1>Lire le Coran</h1>';
     if (rd.last) {
-      h += '<a class="card link alt" href="#/read/' + rd.last.s + '/' + rd.last.a + '"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('book', 22, '#D9B26F') + '</div>' +
+      h += '<a class="card link alt" href="#/read/' + rd.last.s + '/' + rd.last.a + '"><div class="icon-box" style="background:var(--gold-soft)">' + ic('book', 22, 'var(--gold)') + '</div>' +
         '<div style="flex:1"><div class="muted small">Reprendre là où tu t\'es arrêté · ' + esc(fmtDate(rd.last.at)) + '</div><div style="font-weight:600;margin-top:2px">' + esc(Q.surahName(rd.last.s)) + ' · verset ' + rd.last.a + '</div></div>' +
         '<div class="ar-name" style="font-size:22px">' + esc(Q.surahAr(rd.last.s)) + '</div></a>';
     } else {
-      h += '<a class="card link alt" href="#/read/1/1"><div class="icon-box" style="background:rgba(217,178,111,.14)">' + ic('book', 22, '#D9B26F') + '</div><div style="flex:1"><div style="font-weight:600">Commencer à lire</div><div class="muted small">Al-Fātiha · verset 1</div></div>' + ic('next', 18, '#A3B1A9') + '</a>';
+      h += '<a class="card link alt" href="#/read/1/1"><div class="icon-box" style="background:var(--gold-soft)">' + ic('book', 22, 'var(--gold)') + '</div><div style="flex:1"><div style="font-weight:600">Commencer à lire</div><div class="muted small">Al-Fātiha · verset 1</div></div>' + ic('next', 18, 'var(--muted)') + '</a>';
     }
-    h += '<div class="card col" style="gap:10px"><div class="row between"><h2>Khatma n°' + (k.n + 1) + '</h2><div style="font-size:13px;color:#D9B26F;font-weight:600;white-space:nowrap">' + pct(kp) + ' %</div></div>' +
+    h += '<div class="card col" style="gap:10px"><div class="row between"><h2>Khatma n°' + (k.n + 1) + '</h2><div style="font-size:13px;color:var(--gold);font-weight:600;white-space:nowrap">' + pct(kp) + ' %</div></div>' +
       '<div class="bar"><i style="width:' + kp + '%"></i></div>' +
       '<div class="muted small">' + k.total + ' / 6 236 versets lus' + (k.start ? ' · commencée le ' + esc(fmtDate(k.start, { day: 'numeric', month: 'long' })) : '') + (k.n ? ' · ' + k.n + ' khatma' + (k.n > 1 ? 's' : '') + ' terminée' + (k.n > 1 ? 's' : '') : '') + '</div>' +
       '<button class="btn sm ghost" id="kReset" style="align-self:flex-start">Recommencer une khatma</button></div>' +
@@ -1388,7 +1418,7 @@
       deadline: addDays(today(), 90), days: [true, true, true, true, true, false, false] })));
     if (!g.juz) g.juz = [30];
     var info = goalInfo(g), saved = !!D().goal;
-    var h = '<div class="page"><h1>Mon objectif</h1>' +
+    var h = '<div class="page">' + learnTabs('goal') + '<h1>Mon objectif</h1>' +
       '<div class="chips">' + [['juz', 'Des juz'], ['surahs', 'Des sourates'], ['all', 'Coran complet'], ['free', 'Rythme libre']].map(function (t) {
         return '<button class="chip' + (g.type === t[0] ? ' on' : '') + '" data-type="' + t[0] + '">' + t[1] + '</button>';
       }).join('') + '</div>';
@@ -1410,17 +1440,17 @@
     }
     h += '<div class="card col" style="gap:8px"><div class="muted small">Ton rythme</div>' +
       (info.remaining === 0 ? '<div style="font-weight:600">Tout est déjà mémorisé dans cet objectif ✓</div>' :
-        '<div class="row" style="align-items:baseline;gap:8px"><div style="font-size:34px;font-weight:700;color:#D9B26F">' + info.per + '</div><div style="font-weight:600">versets par séance</div></div>' +
+        '<div class="row" style="align-items:baseline;gap:8px"><div style="font-size:34px;font-weight:700;color:var(--gold)">' + info.per + '</div><div style="font-weight:600">versets par séance</div></div>' +
         '<div class="muted small" style="line-height:1.5">' + info.remaining + ' versets restants sur ' + info.total + ' · ' +
         (g.type === 'free' ? '≈ ' + info.sessions + ' jours pour finir' : info.sessions + ' séances d\'ici le ' + fmtDate(g.deadline, { day: 'numeric', month: 'long', year: 'numeric' })) +
         '. Si tu rates un jour, le programme se recalcule tout seul.</div>' +
-        (info.per > 20 ? '<div class="small" style="color:#E8A08F">C\'est beaucoup par séance : recule la date ou ajoute des jours.</div>' : '')) +
+        (info.per > 20 ? '<div class="small" style="color:var(--red-t)">C\'est beaucoup par séance : recule la date ou ajoute des jours.</div>' : '')) +
       '<hr class="sep"><div class="row between muted small"><span>+ révision automatique</span><span>~' + (10 + info.per * 3) + ' min / séance</span></div></div>';
     var ns = nextSessions(g, 3);
     if (ns.length) h += '<h2>Prochaines séances</h2>' + ns.map(function (x) { return '<div class="card alt row" style="padding:10px 14px"><div class="muted small" style="width:70px">' + esc(fmtDate(x.date)) + '</div><div style="font-weight:600;font-size:14px;flex:1">' + esc(x.label) + '</div></div>'; }).join('');
     h += '<button class="btn block" id="gSave">' + (saved ? 'Mettre à jour l\'objectif' : 'Valider l\'objectif') + '</button>' +
       (saved ? '<button class="btn ghost block" id="gDel">Supprimer l\'objectif</button>' : '') + '</div>';
-    mount(h, 'goal');
+    mount(h, 'learn');
     var re = function () { viewGoal(); };
     bind('[data-type]', 'click', function (el) { g.type = el.dataset.type; re(); });
     bind('[data-juz]', 'click', function (el) { var j = +el.dataset.juz, i = g.juz.indexOf(j); if (i >= 0) { if (g.juz.length > 1) g.juz.splice(i, 1); } else g.juz.push(j); re(); });
@@ -1441,8 +1471,8 @@
   function viewReview() {
     var rv = dueReviews(), d = D();
     var total = rv.list.length + rv.doneToday.length;
-    var h = '<div class="page"><div class="row between"><h1>Révision</h1><div class="muted small">' + rv.doneToday.length + ' / ' + total + '</div></div>' +
-      '<div class="bar"><i style="background:#4EC994;width:' + (total ? rv.doneToday.length / total * 100 : 0) + '%"></i></div>';
+    var h = '<div class="page">' + learnTabs('review') + '<div class="row between"><h1>Révision</h1><div class="muted small">' + rv.doneToday.length + ' / ' + total + '</div></div>' +
+      '<div class="bar"><i style="background:var(--green);width:' + (total ? rv.doneToday.length / total * 100 : 0) + '%"></i></div>';
     if (!Object.keys(d.reviews).length) h += '<div class="empty">Rien à réviser pour l\'instant.<br>Dès que tu marques des versets comme mémorisés, ils reviennent ici au bon moment (révision espacée par page du mushaf).</div>';
     else if (!rv.list.length) h += '<div class="card alt"><div style="font-weight:600">Tout est à jour ✓</div><div class="muted small">Prochaine révision : ' + esc(fmtDate(nextDue())) + '</div></div>';
     rv.list.forEach(function (p, i) {
@@ -1460,10 +1490,10 @@
     if (rv.totalDue > rv.list.length) h += '<div class="muted small">+ ' + (rv.totalDue - rv.list.length) + ' page(s) en retard, reportées (max ' + S().maxReview + ' / jour, réglable dans Profil).</div>';
     h += '<div class="card col" style="gap:10px"><h2>Points faibles</h2>' + (d.weak.length ? d.weak.map(function (w, i) {
       return '<div class="row between" style="font-size:13px"><a href="#/s/' + w.s + '/' + w.a + '" style="color:inherit;text-decoration:none;flex:1">' + esc(Q.surahName(w.s)) + ' · v. ' + w.a + (w.note ? ' <span class="muted">— ' + esc(w.note) + '</span>' : '') + '</a>' +
-        '<span style="color:#E8A08F;margin:0 8px">×' + w.n + '</span><button class="iconbtn sm" data-delweak="' + i + '" aria-label="Retirer">' + ic('x', 14) + '</button></div>';
+        '<span style="color:var(--red-t);margin:0 8px">×' + w.n + '</span><button class="iconbtn sm" data-delweak="' + i + '" aria-label="Retirer">' + ic('x', 14) + '</button></div>';
     }).join('') : '<div class="muted small">Signale un verset avec le drapeau dans la lecture d\'une sourate.</div>') + '</div>';
     h += '<div class="col" style="gap:8px"><div class="muted small">5 dernières semaines</div>' + heatmap() + '</div></div>';
-    mount(h, 'review');
+    mount(h, 'learn');
     bind('[data-q]', 'click', function (el) { rate(el.dataset.p, +el.dataset.q); viewReview(); });
     bind('[data-delweak]', 'click', function (el) { d.weak.splice(+el.dataset.delweak, 1); Store.save(); viewReview(); });
   }
@@ -1474,39 +1504,89 @@
     var start = addDays(today(), -(wdIdx(today()) + 28)); // 5 semaines, alignées sur le lundi
     for (var i = 0; i < 35; i++) {
       var d = addDays(start, i), x = L[d], v = x ? (x.l || 0) + (x.r || 0) * 3 + Math.ceil((x.rd || 0) / 5) : 0;
-      var c = d > today() ? 'transparent' : v === 0 ? '#1C2822' : v < 4 ? '#4A4128' : v < 10 ? '#8A7442' : '#D9B26F';
+      var c = d > today() ? 'transparent' : v === 0 ? 'var(--card)' : v < 4 ? 'var(--heat1)' : v < 10 ? 'var(--partial2)' : 'var(--gold)';
       h += '<i style="background:' + c + '" title="' + d + '"></i>';
     }
     return h + '</div>';
   }
 
   // ---------- profil ----------
-  function viewProfile() {
-    var d = D(), s = S(), st = Q.stats(A.arr);
-    var h = '<div class="page"><div class="row between"><h1>Profil</h1><span class="row small muted"><span class="save-dot" id="sdot"></span><span id="stxt">Enregistré</span></span></div>' +
-      '<div class="card col"><label class="field">Prénom<input type="text" id="pName" value="' + esc(d.profile.name) + '"></label>' +
-      '<div class="muted small">' + (Store.mode === 'local' ? 'Mode local (données sur cet appareil)' : 'Connecté : ' + esc(Store.user.email || '')) + '</div></div>' +
-      '<div class="stats3"><div class="stat"><span class="muted xs">Versets</span><b>' + st.mem + '</b></div><div class="stat"><span class="muted xs">Pages</span><b>' + pct(st.pages) + '</b></div><div class="stat"><span class="muted xs">Sourates</span><b>' + st.surahsDone + '</b></div></div>' +
-      '<div class="card col"><h2>Réglages</h2>' +
-      '<label class="field">École juridique<select id="pMad">' + [['maliki', 'Malikite'], ['hanafi', 'Hanafite'], ['shafii', 'Chafiite'], ['hanbali', 'Hanbalite'], ['unknown', 'Je ne sais pas'], ['private', 'Je préfère ne pas le dire']].map(function (x) { return '<option value="' + x[0] + '"' + (d.profile.madhhab === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
-      '<label class="field">Lecture (riwaya)<select id="pRiw">' + ['hafs', 'warsh', 'qalun'].map(function (x) { return '<option value="' + x + '"' + (RIW() === x ? ' selected' : '') + '>' + RIW_NAME[x] + '</option>'; }).join('') + '</select></label>' +
-      '<label class="field">Récitateur par défaut<select id="pRec">' + Q.recitersFor(RIW()).map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
-      '<label class="field">Pourcentage affiché<select id="pPct"><option value="pages"' + (s.pct === 'pages' ? ' selected' : '') + '>Par pages (plus fidèle)</option><option value="verses"' + (s.pct === 'verses' ? ' selected' : '') + '>Par nombre de versets</option></select></label>' +
-      '<label class="field">Révisions max par jour (pages)<input type="number" id="pMax" min="1" max="40" value="' + s.maxReview + '"></label>' +
-      '<label class="field"><span>Taille du texte arabe : <span id="arv">' + s.arSize + '</span> px</span><input type="range" id="pAr" min="20" max="44" value="' + s.arSize + '"></label>' +
-      '<div class="ar" id="arPrev" style="font-size:' + s.arSize + 'px">ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ</div>' +
-      '<label class="field">Style de la phonétique<select id="pTrS"><option value="fr"' + (s.trStyle !== 'en' ? ' selected' : '') + '>Français (Qâlou soubhâna…)</option><option value="en"' + (s.trStyle === 'en' ? ' selected' : '') + '>Anglais (Qaaloo subhaana…)</option></select></label>' +
-      '<label class="check"><input type="checkbox" id="pTr"' + (s.translit ? ' checked' : '') + '>Afficher la phonétique</label>' +
-      '<label class="check"><input type="checkbox" id="pFr"' + (s.trans ? ' checked' : '') + '>Afficher la traduction (Hamidullah)</label></div>' +
-      '<div class="card col"><h2>Activité</h2>' + heatmap() + '</div>' +
-      '<div class="card col"><h2>Données</h2><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label>' +
-      '<button class="btn sm ghost" id="pReset" style="color:#E8A08F">Tout remettre à zéro</button></div></div>' +
-      '<div class="card col small muted"><h2 style="color:#EEF2EE">Diagnostic</h2><div>Version : 9 (synchro, RGPD, secours)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div><div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div>' +
-      '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
-      '<button class="btn ghost block" id="pRedo">Refaire le questionnaire de départ</button>' +
-      '<a class="btn ghost block" href="#/privacy">Confidentialité et sources</a>' +
-      '<button class="btn ghost block" id="pDelAcc" style="color:#E8A08F">Supprimer mon compte et mes données</button>' +
-      (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
+  // ---------- profil (rangé par catégories) ----------
+  var PROFILE_CATS = [
+    ['account', 'user', 'Mon compte', 'Prénom, connexion, suppression'],
+    ['practice', 'learn', 'Ma pratique', 'École, lecture (riwaya), récitateur'],
+    ['appearance', 'palette', 'Apparence', 'Thème, taille de l\'arabe, phonétique, traduction'],
+    ['learning', 'review', 'Apprentissage', 'Révisions par jour, activité'],
+    ['data', 'data', 'Mes données', 'Exporter, importer, remettre à zéro'],
+    ['help', 'help', 'Aide', 'Tuto, installer l\'appli, confidentialité'],
+    ['about', 'info', 'À propos', 'Version, diagnostic']
+  ];
+  function viewProfile(cat) {
+    var d = D(), s = S();
+    var saveLine = '<span class="row small muted"><span class="save-dot" id="sdot"></span><span id="stxt">Enregistré</span></span>';
+    var h;
+    if (!cat) {
+      var st = Q.stats(A.arr), nm = d.profile.name || 'Mon profil';
+      h = '<div class="page"><div class="row between"><h1>Profil</h1>' + saveLine + '</div>' +
+        '<div class="card row" style="gap:14px">' + avatar(nm, 56) + '<div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:700">' + esc(nm) + '</div>' +
+        '<div class="muted small" style="overflow:hidden;text-overflow:ellipsis">' + (Store.mode === 'local' ? 'Mode local (cet appareil)' : esc(Store.user.email || '')) + '</div>' +
+        '<div class="muted xs">' + RIW_NAME[RIW()] + (d.profile.madhhab && d.profile.madhhab !== 'private' && d.profile.madhhab !== 'unknown' ? ' · ' + ({ maliki: 'Malikite', hanafi: 'Hanafite', shafii: 'Chafiite', hanbali: 'Hanbalite' }[d.profile.madhhab] || '') : '') + '</div></div></div>' +
+        '<div class="stats3"><div class="stat"><span class="muted xs">Versets</span><b>' + st.mem + '</b></div><div class="stat"><span class="muted xs">Pages</span><b>' + pct(st.pages) + '</b></div><div class="stat"><span class="muted xs">Série</span><b>' + streak() + ' j</b></div></div>' +
+        '<div class="col" style="gap:8px">' + PROFILE_CATS.map(function (c) {
+          return '<a class="card link" href="#/profile/' + c[0] + '" style="padding:12px 14px"><div class="icon-box" style="background:var(--gold-soft);width:40px;height:40px">' + ic(c[1], 19, 'var(--gold)') + '</div>' +
+            '<div style="flex:1;min-width:0"><div style="font-weight:600">' + c[2] + '</div><div class="muted xs">' + c[3] + '</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
+        }).join('') + '</div>' +
+        (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') + '</div>';
+    } else {
+      var c = PROFILE_CATS.filter(function (x) { return x[0] === cat; })[0];
+      if (!c) { location.hash = '#/profile'; return; }
+      h = '<div class="page"><div class="row"><a href="#/profile" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a><h1 style="font-size:21px;flex:1">' + c[2] + '</h1>' + saveLine + '</div>';
+      if (cat === 'account') {
+        h += '<div class="card col"><label class="field">Prénom<input type="text" id="pName" value="' + esc(d.profile.name) + '"></label>' +
+          '<div class="muted small">' + (Store.mode === 'local' ? 'Mode local : tes données restent sur cet appareil.' : 'Connecté avec : ' + esc(Store.user.email || '')) + '</div></div>' +
+          (Store.mode === 'firebase' ? '<button class="btn ghost block" id="pOut">Se déconnecter</button>' : '') +
+          '<div class="card col"><h2>Zone sensible</h2><div class="muted small">Efface définitivement ton compte, ta progression, tes playlists et tes téléchargements sur cet appareil.</div>' +
+          '<button class="btn ghost block" id="pDelAcc" style="color:var(--red-t)">Supprimer mon compte et mes données</button></div>';
+      } else if (cat === 'practice') {
+        h += '<div class="card col">' +
+          '<label class="field">École juridique<select id="pMad">' + [['maliki', 'Malikite'], ['hanafi', 'Hanafite'], ['shafii', 'Chafiite'], ['hanbali', 'Hanbalite'], ['unknown', 'Je ne sais pas'], ['private', 'Je préfère ne pas le dire']].map(function (x) { return '<option value="' + x[0] + '"' + (d.profile.madhhab === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
+          '<label class="field">Lecture (riwaya)<select id="pRiw">' + ['hafs', 'warsh', 'qalun'].map(function (x) { return '<option value="' + x + '"' + (RIW() === x ? ' selected' : '') + '>' + RIW_NAME[x] + '</option>'; }).join('') + '</select></label>' +
+          '<div class="muted xs">La lecture change le texte arabe, les récitateurs proposés et la phonétique (seulement en Hafs).</div>' +
+          '<label class="field">Récitateur pour apprendre (verset par verset)<select id="pRec">' + Q.recitersFor(RIW()).map(function (x) { return '<option value="' + x.id + '"' + (x.id === s.reciter ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label></div>' +
+          '<button class="btn ghost block" id="pRedo">Refaire le questionnaire de départ</button>';
+      } else if (cat === 'appearance') {
+        h += '<div class="card col"><h2>Thème</h2><div class="theme-grid">' + THEMES.map(function (x) {
+          return '<button class="theme-opt' + ((s.theme || 'nuit') === x[0] ? ' on' : '') + '" data-theme-pick="' + x[0] + '" style="background:' + x[2] + '">' +
+            '<span class="tw" style="background:' + x[4] + '"><i style="background:' + x[3] + '"></i><i style="background:' + x[3] + ';opacity:.45"></i></span><b style="color:' + x[3] + '">' + x[1] + '</b></button>';
+        }).join('') + '</div></div>' +
+          '<div class="card col"><h2>Texte</h2>' +
+          '<label class="field"><span>Taille du texte arabe : <span id="arv">' + s.arSize + '</span> px</span><input type="range" id="pAr" min="20" max="44" value="' + s.arSize + '"></label>' +
+          '<div class="ar" id="arPrev" style="font-size:' + s.arSize + 'px">' + (RIW() === 'hafs' ? 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ' : 'اَ۬لْحَمْدُ لِلهِ رَبِّ اِ۬لْعَٰلَمِينَ') + '</div>' +
+          '<label class="check"><input type="checkbox" id="pFr"' + (s.trans ? ' checked' : '') + '>Afficher la traduction (Hamidullah)</label>' +
+          (RIW() === 'hafs' ? '<label class="check"><input type="checkbox" id="pTr"' + (s.translit ? ' checked' : '') + '>Afficher la phonétique</label>' +
+            '<label class="field">Style de la phonétique<select id="pTrS"><option value="fr"' + (s.trStyle !== 'en' ? ' selected' : '') + '>Français (Qâlou soubhâna…)</option><option value="en"' + (s.trStyle === 'en' ? ' selected' : '') + '>Anglais (Qaaloo subhaana…)</option></select></label>' +
+            '<div class="muted xs">La phonétique est une aide : elle ne rend pas exactement les lettres arabes ni le tajwid.</div>' : '<div class="muted xs">Pas de phonétique en ' + RIW_NAME[RIW()] + '.</div>') + '</div>' +
+          '<div class="card col"><label class="field">Pourcentage affiché<select id="pPct"><option value="pages"' + (s.pct === 'pages' ? ' selected' : '') + '>Par pages (plus fidèle)</option><option value="verses"' + (s.pct === 'verses' ? ' selected' : '') + '>Par nombre de versets</option></select></label></div>';
+      } else if (cat === 'learning') {
+        h += '<div class="card col"><label class="field">Révisions max par jour (pages)<input type="number" id="pMax" min="1" max="40" value="' + s.maxReview + '"></label>' +
+          '<div class="muted xs">Les pages en retard au-delà de ce nombre sont reportées aux jours suivants.</div></div>' +
+          '<div class="card col"><h2>Activité · 5 dernières semaines</h2>' + heatmap() + '</div>';
+      } else if (cat === 'data') {
+        h += '<div class="card col"><h2>Sauvegarde</h2><div class="muted small">Un fichier avec toute ta progression, à garder ou à réimporter.</div><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label></div></div>' +
+          '<div class="card col"><h2>Sur cet appareil</h2><div class="muted small" id="pUse">Calcul de l\'espace utilisé…</div></div>' +
+          '<div class="card col"><h2>Recommencer</h2><div class="muted small">Efface progression, objectif, révisions et lecture (garde ton compte et tes réglages).</div><button class="btn sm ghost" id="pReset" style="color:var(--red-t);align-self:flex-start">Tout remettre à zéro</button></div>';
+      } else if (cat === 'help') {
+        h += '<a class="card link" href="#/tour"><div class="icon-box" style="background:var(--gold-soft)">' + ic('help', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Revoir le tuto</b><div class="muted xs">Comment marche l\'appli, écran par écran</div></div>' + ic('next', 16, 'var(--muted)') + '</a>' +
+          '<a class="card link" href="#/install"><div class="icon-box" style="background:var(--gold-soft)">' + ic('phone', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Installer l\'appli sur mon téléphone</b><div class="muted xs">Android et iPhone</div></div>' + ic('next', 16, 'var(--muted)') + '</a>' +
+          '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
+      } else if (cat === 'about') {
+        h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 10 (nouvelle structure, thèmes)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
+          '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>';
+      }
+      h += '</div>';
+    }
     mount(h, 'user');
     Store.onSaveState = function (st2) {
       var dot = document.getElementById('sdot'), tx = document.getElementById('stxt'); if (!dot) return;
@@ -1520,6 +1600,7 @@
     bind('#pTrS', 'change', function (el) { s.trStyle = el.value; Store.save(); });
     bind('#pTr', 'change', function (el) { s.translit = el.checked; Store.save(); });
     bind('#pFr', 'change', function (el) { s.trans = el.checked; Store.save(); });
+    bind('[data-theme-pick]', 'click', function (el) { s.theme = el.dataset.themePick; applyTheme(s.theme); Store.save(); viewProfile('appearance'); });
     bind('#pExp', 'click', function () {
       var blob = new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' });
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'hifz-sauvegarde-' + today() + '.json'; a.click();
@@ -1530,24 +1611,95 @@
         var obj = JSON.parse(txt);
         if (!obj.progress) throw new Error('Fichier non reconnu (pas de champ « progress »)');
         if (!confirm('Remplacer toutes tes données par ce fichier ?')) return;
-        Object.keys(obj).forEach(function (k) { d[k] = obj[k]; });
-        rebuildArr(); Store.save(); toast('Import terminé'); viewProfile();
+        Object.keys(obj).forEach(function (k) { if (k !== 't') d[k] = obj[k]; });
+        rebuildArr(); Store.saveSoon(); toast('Import terminé'); viewProfile('data');
       }).catch(function (e) { showError('Import', e); });
     });
     bind('#pReset', 'click', function () {
       if (!confirm('Effacer TOUTE ta progression, ton objectif et tes révisions ? (irréversible)')) return;
-      Store.resetData().then(function () { rebuildArr(); toast('Remis à zéro'); viewProfile(); });
+      Store.resetData().then(function () { rebuildArr(); toast('Remis à zéro'); viewProfile('data'); });
     });
     bind('#pMad', 'change', function (el) { d.profile.madhhab = el.value; Store.save(); });
     bind('#pRiw', 'change', function (el) {
       s.riwaya = el.value;
       var l = Q.recitersFor(el.value); if (!l.some(function (x) { return x.id === s.reciter; })) s.reciter = l[0].id;
       if (el.value !== 'hafs') s.translit = false;
-      Store.save(); toast('Lecture : ' + RIW_NAME[el.value]); viewProfile();
+      Store.save(); toast('Lecture : ' + RIW_NAME[el.value]); viewProfile('practice');
     });
     bind('#pDelAcc', 'click', function () { deleteAccountFlow(); });
     bind('#pRedo', 'click', function () { A.ob = null; location.hash = '#/welcome'; });
     bind('#pOut', 'click', function () { Store.signOut().catch(function (e) { showError('Déconnexion', e); }); });
+    var use = document.getElementById('pUse');
+    if (use) {
+      if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(function (e) {
+        use.textContent = fmtMB(e.usage || 0) + ' utilisés (textes, audio téléchargé, copie hors-ligne) · ' + dlList().length + ' portion(s) et ' + sdlList().length + ' sourate(s) téléchargée(s).';
+      }).catch(function () { use.textContent = 'Indisponible sur ce navigateur.'; });
+      else use.textContent = 'Indisponible sur ce navigateur.';
+    }
+  }
+
+  // ---------- installer l'appli ----------
+  function viewInstall(first) {
+    var tab = A.instTab || (isIOS() ? 'ios' : 'android');
+    var step = function (n, txt, icon) { return '<div class="istep"><span class="inum">' + n + '</span><div style="flex:1">' + txt + '</div>' + (icon ? '<span class="iicon">' + icon + '</span>' : '') + '</div>'; };
+    var h = '<div class="page" style="' + (first ? 'padding-top:32px' : '') + '">' +
+      (first ? '' : '<div class="row"><a href="#/profile/help" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div>') +
+      '<div class="col" style="align-items:center;text-align:center;gap:8px"><img src="icon.svg" alt="" width="72" height="72" style="border-radius:18px"><h1>Installe Hifz sur ton téléphone</h1>' +
+      '<div class="muted small" style="line-height:1.55">Une icône sur l\'écran d\'accueil, en plein écran comme une vraie appli, qui marche aussi hors-ligne. Aucun store, rien à payer.</div></div>';
+    if (isStandalone()) {
+      h += '<div class="card" style="text-align:center"><b>C\'est déjà installé ✓</b><div class="muted small">Tu utilises Hifz comme une appli.</div></div>';
+    } else {
+      h += '<div class="seg"><button data-itab="android" class="' + (tab === 'android' ? 'on' : '') + '">Android</button><button data-itab="ios" class="' + (tab === 'ios' ? 'on' : '') + '">iPhone / iPad</button></div>';
+      if (tab === 'android') {
+        h += (A.bip ? '<button class="btn block" id="iNow">' + ic('down', 18) + ' Installer maintenant</button><div class="muted xs" style="text-align:center">Ou à la main :</div>' : '') +
+          '<div class="card col" style="gap:12px">' + step(1, 'Ouvre <b>awabeleperdu.github.io/hifz</b> dans <b>Chrome</b>.', ic('phone', 20)) +
+          step(2, 'Touche le menu <b>⋮</b> en haut à droite.', ic('dots', 20)) +
+          step(3, 'Choisis <b>« Installer l\'application »</b> (ou « Ajouter à l\'écran d\'accueil »).', ic('down', 20)) +
+          step(4, 'Confirme : l\'icône <b>Hifz</b> apparaît sur ton écran d\'accueil.', '<img src="icon.svg" alt="" width="24" height="24" style="border-radius:6px">') + '</div>';
+      } else {
+        h += '<div class="card col" style="gap:12px">' + step(1, 'Ouvre <b>awabeleperdu.github.io/hifz</b> dans <b>Safari</b> (pas dans Chrome, Instagram ou WhatsApp).', ic('phone', 20)) +
+          step(2, 'Touche le bouton <b>Partager</b> (le carré avec une flèche), en bas de l\'écran.', ic('share', 20)) +
+          step(3, 'Fais défiler et choisis <b>« Sur l\'écran d\'accueil »</b>.', ic('plus', 20)) +
+          step(4, 'Touche <b>« Ajouter »</b> en haut à droite : l\'icône <b>Hifz</b> apparaît.', '<img src="icon.svg" alt="" width="24" height="24" style="border-radius:6px">') + '</div>' +
+          '<div class="muted xs" style="line-height:1.5">Important sur iPhone : sans installation, iOS peut effacer tes téléchargements après quelques jours sans visite.</div>';
+      }
+    }
+    h += first ? '<div class="row"><button class="btn ghost" id="iLater" style="flex:1">Plus tard</button><button class="btn" id="iDone" style="flex:1">Continuer</button></div>' : '';
+    h += '</div>';
+    mount(h, first ? null : 'user');
+    bind('[data-itab]', 'click', function (el) { A.instTab = el.dataset.itab; viewInstall(first); });
+    bind('#iNow', 'click', function () {
+      if (!A.bip) return;
+      A.bip.prompt();
+      A.bip.userChoice.then(function (r) { if (r && r.outcome === 'accepted') { try { localStorage.setItem('hifz:installSeen', '1'); } catch (e) {} } A.bip = null; viewInstall(first); }).catch(function (e) { showError('Installation', e); });
+    });
+    var next = function () { try { localStorage.setItem('hifz:installSeen', '1'); } catch (e) {} route(); };
+    bind('#iLater', 'click', next); bind('#iDone', 'click', next);
+  }
+
+  // ---------- tuto ----------
+  var TOUR = [
+    ['logo', 'Bienvenue sur Hifz', 'Mémoriser, réviser, lire et écouter le Coran, au même endroit. Voici le tour de l\'appli en 1 minute.'],
+    ['home', 'Accueil', 'Ton tableau de bord : le pourcentage du Coran que tu connais, ce que tu as à faire aujourd\'hui (nouveaux versets et révision) et ta série de jours.'],
+    ['learn', 'Apprendre › Sourates', 'La carte des juz, hizb et sourates. Ouvre une sourate pour marquer tes versets (mémorisé / en cours), les écouter et répéter une portion autant de fois que tu veux.'],
+    ['goal', 'Apprendre › Programme', 'Fixe un objectif (des juz, des sourates, une date) : l\'appli calcule tes versets du jour et se réadapte toute seule si tu rates un jour.'],
+    ['review', 'Apprendre › Révision', 'Chaque jour, les pages à réviser au bon moment. Récite de mémoire puis note-toi : Fluide, Hésitations ou À revoir. Signale tes points faibles avec le drapeau.'],
+    ['read', 'Lire', 'La lecture libre : l\'appli retient où tu t\'es arrêté, compte combien de fois tu as lu chaque verset et suit ta khatma.'],
+    ['listen', 'Écouter', 'Les sourates complètes avec 244 récitateurs, des playlists et le hors-ligne. Le mini-lecteur reste en bas pendant que tu navigues.'],
+    ['user', 'Profil', 'Tes réglages rangés par catégories : thème, ta lecture (Hafs, Warsh…), ton récitateur, tes données. Tu peux revoir ce tuto dans Profil › Aide.']
+  ];
+  function viewTour() {
+    var i = A.tourI || 0, sl = TOUR[i], last = i === TOUR.length - 1;
+    var art = sl[0] === 'logo' ? '<img src="icon.svg" alt="" width="96" height="96" style="border-radius:24px">' : '<div class="tour-ic">' + ic(sl[0], 46, 'var(--gold)') + '</div>';
+    var h = '<div class="page tour"><div class="row between"><div class="obdots">' + TOUR.map(function (x, k) { return '<i class="' + (k <= i ? 'on' : '') + '"></i>'; }).join('') + '</div>' +
+      '<button class="btn sm ghost" id="tSkip">Passer</button></div>' +
+      '<div class="col tour-body">' + art + '<h1>' + sl[1] + '</h1><p class="muted" style="line-height:1.65;margin:0;font-size:15px">' + sl[2] + '</p></div>' +
+      '<div class="row">' + (i ? '<button class="btn ghost" id="tPrev" style="flex:1">Précédent</button>' : '') + '<button class="btn" id="tNext" style="flex:2">' + (last ? 'C\'est parti' : 'Suivant') + '</button></div></div>';
+    mount(h, null);
+    var end = function () { A.tourI = 0; D().profile.tour = true; Store.saveSoon(); location.hash = '#/home'; route(); };
+    bind('#tSkip', 'click', end);
+    bind('#tPrev', 'click', function () { A.tourI = i - 1; viewTour(); });
+    bind('#tNext', 'click', function () { if (last) end(); else { A.tourI = i + 1; viewTour(); } });
   }
 
   // ---------- questionnaire de première connexion ----------
@@ -1576,7 +1728,7 @@
         ch('riwaya', 'warsh', 'Warsh \'an Nafi\'', 'Maroc, Algérie, Afrique de l\'Ouest') +
         ch('riwaya', 'qalun', 'Qalun \'an Nafi\'', 'Libye, une partie de la Tunisie') +
         ch('riwaya', 'unknown', 'Je ne sais pas', 'On part sur Hafs, modifiable dans Profil');
-      if (o.madhhab === 'maliki') body += '<div class="card small" style="line-height:1.55;border-color:#6B5A33">Astuce : beaucoup de malikites du Maghreb apprennent en <b>Warsh</b>. Pour reconnaître un mushaf Warsh : écriture maghrébine où le <span class="ar-name">ف</span> a un point <b>en dessous</b> et le <span class="ar-name">ق</span> un seul point au-dessus, et Al-Fātiha lit « <span class="ar-name">مَلِكِ</span> » (sans alif) au verset 4. Demande à ton enseignant en cas de doute.</div>';
+      if (o.madhhab === 'maliki') body += '<div class="card small" style="line-height:1.55;border-color:var(--partial)">Astuce : beaucoup de malikites du Maghreb apprennent en <b>Warsh</b>. Pour reconnaître un mushaf Warsh : écriture maghrébine où le <span class="ar-name">ف</span> a un point <b>en dessous</b> et le <span class="ar-name">ق</span> un seul point au-dessus, et Al-Fātiha lit « <span class="ar-name">مَلِكِ</span> » (sans alif) au verset 4. Demande à ton enseignant en cas de doute.</div>';
     } else if (step === 'arabic') {
       body = '<h1>Tu lis l\'arabe ?</h1>' + ch('arabic', 'fluent', 'Oui, couramment', '') + ch('arabic', 'slow', 'Oui, mais lentement', '') + ch('arabic', 'none', 'Pas encore', '');
       if (o.arabic === 'none') body += '<div class="card small muted" style="line-height:1.55">' + (obRiw(o) === 'hafs'
@@ -1679,9 +1831,9 @@
   function iosBanner() {
     var ua = navigator.userAgent || '', ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     var standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
-    if (!ios || standalone || localStorage.getItem('hifz:iosTip')) return '';
-    return '<div class="card col small" id="iosTip" style="line-height:1.55;border-color:#6B5A33"><div class="row between"><b>Sur iPhone : installe l\'appli</b><button class="iconbtn sm" id="iosX" aria-label="Fermer">' + ic('x', 14) + '</button></div>' +
-      '<div class="muted">Dans Safari, touche le bouton Partager puis « Sur l\'écran d\'accueil ». Sinon, iOS peut effacer tes téléchargements et ton cache après quelques jours sans visite, et l\'audio en arrière-plan est moins fiable.</div></div>';
+    if (!ios || standalone || localStorage.getItem('hifz:iosTip') || !localStorage.getItem('hifz:installSeen')) return '';
+    return '<div class="card col small" id="iosTip" style="line-height:1.55;border-color:var(--partial)"><div class="row between"><b>Sur iPhone : installe l\'appli</b><button class="iconbtn sm" id="iosX" aria-label="Fermer">' + ic('x', 14) + '</button></div>' +
+      '<div class="muted"><a href="#/install">Voir comment faire</a> : dans Safari, bouton Partager puis « Sur l\'écran d\'accueil ». Sinon, iOS peut effacer tes téléchargements et ton cache après quelques jours sans visite, et l\'audio en arrière-plan est moins fiable.</div></div>';
   }
 
   // ---------- routeur ----------
@@ -1697,6 +1849,9 @@
       else { A.view = 'consent'; viewConsent(); return; }
     }
     if (!D().onboarded || v === 'welcome') { A.view = 'welcome'; try { viewWelcome(); } catch (e) { showError('Questionnaire', e); } return; }
+    applyTheme(S().theme);
+    if (!isStandalone() && !localStorage.getItem('hifz:installSeen') && v !== 'install' && v !== 'tour') { A.view = 'install1'; viewInstall(true); return; }
+    if (!D().profile.tour && v !== 'tour' && v !== 'install') { A.view = 'tour'; viewTour(); return; }
     if (v !== 'goal') A.draft = null;
     if (v !== 'profile') Store.onSaveState = function () {};
     try {
@@ -1717,11 +1872,14 @@
       else if (v === 'map') { A.view = 'map'; viewMap(); }
       else if (v === 'goal') { A.view = 'goal'; viewGoal(); }
       else if (v === 'review') { A.view = 'review'; viewReview(); }
-      else if (v === 'profile') { A.view = 'profile'; viewProfile(); }
+      else if (v === 'profile') { A.view = parts[1] ? 'profile:' + parts[1] : 'profile'; viewProfile(parts[1]); }
+      else if (v === 'install') { A.view = 'install'; viewInstall(false); }
+      else if (v === 'tour') { A.view = 'tour'; A.tourI = 0; viewTour(); }
       else { A.view = 'home'; viewHome(); }
     } catch (e) { showError('Affichage de « ' + v + ' »', e); }
   }
   window.addEventListener('hashchange', route);
+  $app.addEventListener('click', function (e) { var b = e.target.closest('button[data-go]'); if (b && location.hash !== b.dataset.go) location.hash = b.dataset.go; });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(function (e) { showError('Mode hors-ligne (service worker)', e); });
   }
