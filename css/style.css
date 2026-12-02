@@ -186,3 +186,47 @@ img.cover{display:block;flex:none;background:var(--card);object-fit:cover}
 .rc-thumb{width:44px;height:44px;border-radius:10px}
 .rc-hero{width:180px;height:180px;border-radius:24px;box-shadow:0 14px 40px rgba(0,0,0,.35)}
 .rc-card{padding:8px 8px 10px}
+
+/* tajwid (couleurs standard, adaptées aux thèmes sombres) */
+.tj-h,.tj-s,.tj-l{color:#9a9a9a}.tj-n{color:#6b8cff}.tj-p{color:#5a6cff}.tj-m{color:#4a63e0}.tj-o{color:#5b7dde}.tj-q{color:#ff4d5a}
+.tj-c{color:#e04ad0}.tj-f{color:#c060e0}.tj-w{color:#5ec41a}.tj-i{color:#38c8ff}.tj-a{color:#2bbf94}.tj-u{color:#3bb53b}.tj-d,.tj-b{color:#a8a8a8}.tj-g{color:#ff8a2a}
+[data-theme="clair"] .tj-n,[data-theme="sable"] .tj-n,[data-theme="rose"] .tj-n{color:#3b63ff}
+[data-theme="clair"] .tj-p,[data-theme="sable"] .tj-p,[data-theme="rose"] .tj-p{color:#2a3ae0}
+[data-theme="clair"] .tj-m,[data-theme="sable"] .tj-m,[data-theme="rose"] .tj-m{color:#000ebc}
+[data-theme="clair"] .tj-q,[data-theme="sable"] .tj-q,[data-theme="rose"] .tj-q{color:#dd0008}
+[data-theme="clair"] .tj-f,[data-theme="sable"] .tj-f,[data-theme="rose"] .tj-f{color:#9400a8}
+[data-theme="clair"] .tj-a,[data-theme="sable"] .tj-a,[data-theme="rose"] .tj-a{color:#169777}
+[data-theme="clair"] .tj-u,[data-theme="sable"] .tj-u,[data-theme="rose"] .tj-u{color:#169200}
+[data-theme="clair"] .tj-g,[data-theme="sable"] .tj-g,[data-theme="rose"] .tj-g{color:#e06a00}
+[data-theme="clair"] .tj-i,[data-theme="sable"] .tj-i,[data-theme="rose"] .tj-i{color:#0a8fd0}
+[data-theme="clair"] .tj-h,[data-theme="sable"] .tj-h,[data-theme="rose"] .tj-h,[data-theme="clair"] .tj-l,[data-theme="sable"] .tj-l,[data-theme="rose"] .tj-l{color:#9a9a9a}
+.tj-legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;font-weight:600}
+/* versets proches */
+.simbox{display:flex;flex-direction:column;gap:6px}
+.simchip{align-self:flex-start;border:1px dashed var(--line2);background:transparent;color:var(--muted);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
+.simchip.warn{border-color:var(--gold);color:var(--gold)}
+.simlist{display:flex;flex-direction:column;gap:6px;background:var(--card);border-radius:12px;padding:10px}
+.simrow{text-decoration:none;color:var(--text);font-size:13px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.simk{font-size:11px;color:var(--gold);font-weight:600}
+/* mushaf */
+.mushaf{background:var(--surface);border:1px solid var(--line2);border-radius:18px;padding:18px 16px;min-height:60vh;box-shadow:inset 0 0 0 6px var(--card)}
+.mtext{font-family:var(--ar);direction:rtl;text-align:justify;line-height:2.15}
+.mv{cursor:pointer;border-radius:6px}.mv.on{background:var(--gold-soft)}
+.mnum{color:var(--gold);font-family:'Amiri',serif;font-size:.85em}
+.msurah{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--gold);border-radius:12px;padding:6px;margin:10px 0 6px;background:var(--gold-soft)}
+.msurah .ar-name{font-size:22px}
+.mbasmala{text-align:center;font-family:var(--ar);font-size:22px;color:var(--gold);margin-bottom:6px;direction:rtl}
+.mfoot{text-align:center;color:var(--muted);margin-top:10px;font-family:'Amiri',serif}
+/* liste rapide */
+.qhead{padding:0 2px}
+.qrow2{padding:8px 12px;gap:12px}
+.qstate{width:36px;height:36px;border-radius:50%;border:2px solid var(--line2);background:transparent;display:flex;align-items:center;justify-content:center;flex:none;color:var(--gold-ink);font-size:11px;font-weight:700}
+.qstate.full{background:var(--gold);border-color:var(--gold)}
+.qstate.part{border-color:var(--gold);color:var(--gold);background:var(--gold-soft)}
+.qname{flex:1;min-width:0;text-decoration:none;color:var(--text);display:flex;flex-direction:column}
+.qname b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toast-act{background:var(--gold);color:var(--gold-ink);border:0;border-radius:8px;padding:4px 10px;font-weight:700;margin-left:8px}
+/* graphiques */
+.chart{width:100%;height:auto;display:block}
+.frow{display:flex;justify-content:space-between;gap:10px;font-size:14px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.frow b{text-align:right;font-weight:600}

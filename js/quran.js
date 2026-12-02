@@ -133,6 +133,73 @@
     },
 
     // Texte : arabe (uthmani), traduction Hamidullah (celle de Mawaqit), phonétique
+    // Tajwid en couleurs (Hafs) : texte balisé d'alquran.cloud, ex. « [q[د] » = qalqala
+    fetchTajweed: function (s) {
+      var key = 'qtaj:' + s;
+      try { var c = localStorage.getItem(key); if (c) return Promise.resolve(JSON.parse(c)); } catch (e) {}
+      return fetch('https://api.alquran.cloud/v1/surah/' + s + '/quran-tajweed').then(function (r) {
+        if (!r.ok) throw new Error('Tajwid de la sourate ' + s + ' indisponible (HTTP ' + r.status + ')'); return r.json();
+      }).then(function (j) {
+        var out = j.data.ayahs.map(function (x, i) {
+          var tx = x.text;
+          if (i === 0 && s !== 1 && s !== 9 && /^بِسْمِ/.test(tx)) { var k = tx.indexOf('رَّحِيمِ'); if (k > 0 && k < 200) { var sp = tx.indexOf(' ', k); if (sp > 0) tx = tx.slice(sp + 1); } }
+          return tx;
+        });
+        try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
+        return out;
+      });
+    },
+    // Texte complet sans voyelles (pour comparer les versets entre eux), gardé en cache sur l'appareil
+    loadAllText: function () {
+      if (Q._all) return Promise.resolve(Q._all);
+      var url = 'https://api.alquran.cloud/v1/quran/quran-simple-clean';
+      var get = window.caches ? caches.open('hifz-data-v1').then(function (c) {
+        return c.match(url).then(function (hit) {
+          return hit || fetch(url).then(function (r) { if (!r.ok) throw new Error('Texte complet indisponible (HTTP ' + r.status + ')'); c.put(url, r.clone()); return r; });
+        });
+      }) : fetch(url);
+      return get.then(function (r) { return r.json(); }).then(function (j) {
+        var all = [null];
+        j.data.surahs.forEach(function (su) {
+          su.ayahs.forEach(function (a, i) {
+            var w = a.text.split(/\s+/).filter(Boolean);
+            if (i === 0 && su.number !== 1 && su.number !== 9 && w[0] === 'بسم') w = w.slice(4);
+            all.push(w);
+          });
+        });
+        if (all.length !== N + 1) throw new Error('Texte complet incomplet (' + (all.length - 1) + ' versets)');
+        Q._all = all; return all;
+      });
+    },
+    // index des expressions de 4 mots -> versets
+    buildSimilar: function () {
+      if (Q._sim) return Promise.resolve(Q._sim);
+      return Q.loadAllText().then(function (all) {
+        var idx = {};
+        for (var gi = 1; gi < all.length; gi++) {
+          var w = all[gi];
+          for (var k = 0; k + 4 <= w.length; k++) {
+            var key = w[k] + ' ' + w[k + 1] + ' ' + w[k + 2] + ' ' + w[k + 3];
+            var l = idx[key] || (idx[key] = []);
+            if (l[l.length - 1] !== gi) l.push(gi);
+          }
+        }
+        Q._sim = idx; return idx;
+      });
+    },
+    // versets qui partagent au moins une expression de 4 mots (les plus proches d'abord)
+    similarTo: function (gi) {
+      var all = Q._all, idx = Q._sim; if (!all || !idx) return [];
+      var w = all[gi], cand = {};
+      for (var k = 0; k + 4 <= w.length; k++) {
+        var l = idx[w[k] + ' ' + w[k + 1] + ' ' + w[k + 2] + ' ' + w[k + 3]];
+        if (!l || l.length > 40) continue; // expressions trop banales
+        l.forEach(function (o) { if (o !== gi) cand[o] = (cand[o] || 0) + 1; });
+      }
+      return Object.keys(cand).filter(function (o) { return cand[o] >= 2 || w.length <= 6; }).map(function (o) { return { g: +o, n: cand[o] + 3 }; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 5);
+    },
+    arDigits: function (n) { return String(n).replace(/\d/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[d]; }); },
+
     // Warsh / Qalun : texte arabe de fawazahmed0/quran-api (numérotation alignée sur celle de l'appli), le reste (traduction, pages) d'alquran.cloud
     fetchSurah: function (s, riw) {
       if (riw === 'warsh' || riw === 'qalun') {

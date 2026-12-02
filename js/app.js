@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $app = document.getElementById('app');
-  var A = { arr: null, view: '', mapMode: 'juz', mapSel: null, brush: 2, testMode: false, surahCache: {}, authMode: 'login', readSession: {}, io: null, lastTimer: null };
+  var A = { arr: null, view: '', mapMode: 'quick', mapSel: null, brush: 2, testMode: false, surahCache: {}, authMode: 'login', readSession: {}, io: null, lastTimer: null };
 
   // ---------- utilitaires ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -16,6 +16,14 @@
   function pct(x) { return (Math.round(x * 10) / 10).toString().replace('.', ','); }
   function D() { return Store.data; }
   function S() { return Store.data.settings; }
+  function toastAction(msg, label, fn) {
+    var tt = document.getElementById('toast'); tt.innerHTML = '';
+    var sp = document.createElement('span'); sp.textContent = msg + ' ';
+    var b = document.createElement('button'); b.textContent = label; b.className = 'toast-act';
+    b.onclick = safe('Annuler', function () { tt.hidden = true; fn(); });
+    tt.appendChild(sp); tt.appendChild(b); tt.hidden = false;
+    clearTimeout(toast._t); toast._t = setTimeout(function () { tt.hidden = true; }, 5000);
+  }
   function toast(msg) {
     var t = document.getElementById('toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, 2200);
@@ -107,7 +115,7 @@
     });
     d.progress = Q.fromArray(arr);
     // une grosse plage d'un coup = ce que tu connaissais déjà : pas compté comme « appris aujourd'hui »
-    if (learned && (list.length <= 20 || opts && opts.log)) logAdd('l', learned);
+    if (learned && !(opts && opts.nolog) && (list.length <= 20 || opts && opts.log)) logAdd('l', learned);
     Store.save();
   }
 
@@ -218,7 +226,7 @@
     }).join('') + '</div></nav>';
   }
   function learnTabs(on) {
-    return '<div class="seg">' + [['map', '#/map', 'Sourates'], ['goal', '#/goal', 'Programme'], ['review', '#/review', 'Révision']].map(function (x) {
+    return '<div class="seg">' + [['map', '#/map', 'Sourates'], ['goal', '#/goal', 'Programme'], ['review', '#/review', 'Révision'], ['stats', '#/stats', 'Stats']].map(function (x) {
       return '<button data-go="' + x[1] + '" class="' + (on === x[0] ? 'on' : '') + '">' + x[2] + '</button>';
     }).join('') + '</div>';
   }
@@ -358,11 +366,12 @@
   // ---------- carte ----------
   function cellClass(r) { return r.mem === r.tot ? 'full' : (r.mem + r.cours) > 0 ? 'part' : ''; }
   function viewMap() {
-    var mode = A.mapMode, st = Q.stats(A.arr);
-    var h = '<div class="page">' + learnTabs('map') + '<div class="row between"><h1>Carte du Coran</h1><div class="muted small">' + pct(S().pct === 'pages' ? st.pctPages : st.pctVerses) + ' %</div></div>' +
-      '<div class="seg">' + [['juz', 'Juz · 30'], ['hizb', 'Hizb · 60'], ['sour', 'Sourates · 114']].map(function (t) {
+    var mode = A.mapMode || 'quick', st = Q.stats(A.arr);
+    var h = '<div class="page">' + learnTabs('map') + '<div class="row between"><h1>' + (mode === 'quick' ? 'Ce que je connais' : 'Carte du Coran') + '</h1><div class="muted small">' + pct(S().pct === 'pages' ? st.pctPages : st.pctVerses) + ' %</div></div>' +
+      '<div class="seg">' + [['quick', 'Mes sourates'], ['juz', 'Juz'], ['hizb', 'Hizb']].map(function (t) {
         return '<button data-mode="' + t[0] + '" class="' + (mode === t[0] ? 'on' : '') + '">' + t[1] + '</button>';
       }).join('') + '</div>';
+    if (mode === 'quick') { viewQuick(h, st); return; }
     var cells = [], cols, size;
     if (mode === 'juz') { cols = 6; size = 50; for (var j = 1; j <= 30; j++) cells.push({ n: j, r: Q.rangePct(A.arr, Q.juzRange(j)) }); }
     else if (mode === 'hizb') { cols = 10; size = 32; for (var hz = 1; hz <= 60; hz++) cells.push({ n: hz, r: Q.rangePct(A.arr, Q.hizbRange(hz)) }); }
@@ -376,7 +385,7 @@
     if (RIW() !== 'hafs') h += '<div class="muted xs">Juz, hizb et pages suivent le découpage du mushaf de Médine (Hafs). Dans un mushaf ' + RIW_NAME[RIW()] + ' maghrébin, les limites de hizb peuvent différer légèrement, et les huitièmes (thumun) ne sont pas affichés.</div>';
     h += '<div id="detail"></div></div>';
     mount(h, 'learn');
-    bind('.seg button', 'click', function (el) { A.mapMode = el.dataset.mode; A.mapSel = null; viewMap(); });
+    bind('.seg button[data-mode]', 'click', function (el) { A.mapMode = el.dataset.mode; A.mapSel = null; viewMap(); });
     bind('.cell', 'click', function (el) {
       var n = +el.dataset.n;
       if (mode === 'sour') { location.hash = '#/s/' + n; return; }
@@ -392,6 +401,55 @@
       });
     });
     if (A.mapSel) renderDetail();
+  }
+  // Liste rapide : 1 toucher = sourate entière mémorisée ; « tout le juz » ; annuler
+  function viewQuick(head, st) {
+    var arr = A.arr, start = {};
+    for (var s = 1; s <= 114; s++) { var j = Q.juzOf(Q.surahRange(s)[0]); (start[j] = start[j] || []).push(s); }
+    var h = head;
+    if (!st.mem && !st.cours) h += '<div class="card small" style="line-height:1.55;border-color:var(--gold)"><b>Commence par indiquer ce que tu connais déjà.</b><br>Touche le cercle d\'une sourate pour la marquer comme mémorisée, ou « Tout le juz ». Touche le nom pour marquer seulement certains versets.</div>';
+    h += '<input type="text" id="qSearch" placeholder="Chercher une sourate (nom ou numéro)…"><div class="col" style="gap:14px" id="qList">';
+    for (var jz = 30; jz >= 1; jz--) {
+      var jr = Q.rangePct(arr, Q.juzRange(jz)), full = jr.mem === jr.tot;
+      h += '<div class="qgroup" data-juz="' + jz + '"><div class="row between qhead"><div><b>Juz ' + jz + '</b> <span class="muted xs">' + Math.round(jr.mem / jr.tot * 100) + ' %</span></div>' +
+        '<button class="btn sm ' + (full ? 'ghost' : '') + '" data-qjuz="' + jz + '">' + (full ? 'Effacer le juz' : ic('check', 14) + ' Tout le juz') + '</button></div><div class="col" style="gap:6px">';
+      (start[jz] || []).forEach(function (s) {
+        var r = Q.rangePct(arr, Q.surahRange(s)), state = r.mem === r.tot ? 'full' : (r.mem + r.cours) ? 'part' : 'none';
+        h += '<div class="card row qrow2" data-s="' + s + '" data-q="' + esc((s + ' ' + Q.surahName(s)).toLowerCase()) + '">' +
+          '<button class="qstate ' + state + '" data-qs="' + s + '" aria-label="' + (state === 'full' ? 'Retirer' : 'Marquer mémorisée') + ' : ' + esc(Q.surahName(s)) + '">' + (state === 'full' ? ic('check', 18) : state === 'part' ? '<span>' + r.mem + '</span>' : '') + '</button>' +
+          '<a href="#/s/' + s + '" class="qname"><b>' + s + ' · ' + esc(Q.surahName(s)) + '</b><span class="muted xs">' + r.tot + ' versets' + (state === 'part' ? ' · ' + r.mem + ' mémorisés' + (r.cours ? ', ' + r.cours + ' en cours' : '') : '') + '</span></a>' +
+          '<span class="ar-name" style="font-size:19px">' + esc(Q.surahAr(s)) + '</span></div>';
+      });
+      h += '</div></div>';
+    }
+    h += '</div></div>';
+    mount(h, 'learn');
+    bind('.seg button[data-mode]', 'click', function (el) { A.mapMode = el.dataset.mode; A.mapSel = null; viewMap(); });
+    var apply = function (list, val, label) {
+      var before = list.map(function (g) { return A.arr[g]; });
+      setStatus(list, val, { nolog: true });
+      var y = window.scrollY; viewMap(); window.scrollTo(0, y);
+      toastAction(label, 'Annuler', function () {
+        [2, 1, 0].forEach(function (v) { var l2 = list.filter(function (g, i) { return before[i] === v; }); if (l2.length) setStatus(l2, v, { nolog: true }); });
+        var y2 = window.scrollY; viewMap(); window.scrollTo(0, y2);
+      });
+    };
+    var rng = function (r) { var l = []; for (var g = r[0]; g <= r[1]; g++) l.push(g); return l; };
+    bind('[data-qs]', 'click', function (el) {
+      var s = +el.dataset.qs, r = Q.surahRange(s), x = Q.rangePct(A.arr, r);
+      if (x.mem === x.tot) apply(rng(r), 0, Q.surahName(s) + ' retirée');
+      else apply(rng(r), 2, Q.surahName(s) + ' mémorisée ✓');
+    });
+    bind('[data-qjuz]', 'click', function (el) {
+      var j = +el.dataset.qjuz, r = Q.juzRange(j), x = Q.rangePct(A.arr, r);
+      if (x.mem === x.tot) { if (confirm('Effacer tout le juz ' + j + ' ?')) apply(rng(r), 0, 'Juz ' + j + ' effacé'); }
+      else apply(rng(r), 2, 'Juz ' + j + ' mémorisé ✓');
+    });
+    bind('#qSearch', 'input', function (el) {
+      var q = el.value.trim().toLowerCase().replace(/[^a-z0-9 ]/g, '');
+      $app.querySelectorAll('#qList .qrow2').forEach(function (c) { c.style.display = !q || c.dataset.q.replace(/[^a-z0-9 ]/g, '').indexOf(q) >= 0 ? '' : 'none'; });
+      $app.querySelectorAll('#qList .qgroup').forEach(function (g) { g.style.display = [].some.call(g.querySelectorAll('.qrow2'), function (c) { return c.style.display !== 'none'; }) ? '' : 'none'; });
+    });
   }
   function renderDetail() {
     var n = A.mapSel, mode = A.mapMode, r = mode === 'juz' ? Q.juzRange(n) : Q.hizbRange(n);
@@ -555,6 +613,11 @@
   function playStatus(t) { var el = document.getElementById('repStatus'); if (el) el.textContent = t; }
   function highlight(it) {
     document.querySelectorAll('.verse.playing').forEach(function (v) { v.classList.remove('playing'); });
+    if (it && A.view && A.view.indexOf('mushaf:') === 0) {
+      document.querySelectorAll('.mv.on').forEach(function (v) { v.classList.remove('on'); });
+      var mv = document.querySelector('.mv[data-s="' + it.s + '"][data-a="' + it.a + '"]'); if (mv) mv.classList.add('on');
+      return;
+    }
     if (!it || !A.view || (A.view !== 'surah:' + it.s && A.view !== 'read:' + it.s)) return;
     var v = document.getElementById('v' + it.a);
     if (v) { v.classList.add('playing'); v.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
@@ -1323,6 +1386,8 @@
       '<div class="muted xs">La phonétique est une simple aide : elle ne rend pas exactement les lettres arabes (ع ح ق ض…) ni le tajwid, et ne remplace pas l\'apprentissage avec un enseignant.</div>' :
       '<label class="check"><input type="checkbox" id="dFr"' + (s.trans ? ' checked' : '') + '>Traduction</label><div class="muted xs">Lecture ' + RIW_NAME[RIW()] + ' : pas de phonétique (elle suit la prononciation de Hafs).</div>') +
       (RIW() !== 'hafs' ? '' : '<label class="field">Style de phonétique<select id="dTrS"><option value="fr"' + (s.trStyle !== 'en' ? ' selected' : '') + '>Français (Qâlou soubhâna…)</option><option value="en"' + (s.trStyle === 'en' ? ' selected' : '') + '>Anglais (Qaaloo subhaana…)</option></select></label>') +
+      (RIW() === 'hafs' ? '<label class="check"><input type="checkbox" id="dTj"' + (s.tajweed ? ' checked' : '') + '>Couleurs du tajwid</label>' + (s.tajweed ? tajLegend() : '') : '') +
+      '<label class="check"><input type="checkbox" id="dSim"' + (s.similar !== false ? ' checked' : '') + '>Signaler les versets qui se ressemblent</label>' +
       '<label class="field"><span>Taille du texte arabe : <span id="dArV">' + s.arSize + '</span> px</span><input type="range" id="dAr" min="20" max="44" value="' + s.arSize + '"></label></div></details>';
   }
   function bindDisplay(rerender) {
@@ -1330,13 +1395,34 @@
     bind('#dTr', 'change', function (el) { S().translit = el.checked; Store.save(); $app.querySelectorAll('.verse .tr').forEach(function (x) { x.hidden = !el.checked; }); });
     bind('#dFr', 'change', function (el) { S().trans = el.checked; Store.save(); $app.querySelectorAll('.verse .fr').forEach(function (x) { x.hidden = !el.checked; }); });
     bind('#dTrS', 'change', function (el) { S().trStyle = el.value; Store.save(); rerender(); });
+    bind('#dTj', 'change', function (el) { S().tajweed = el.checked; Store.save(); route(); });
+    bind('#dSim', 'change', function (el) { S().similar = el.checked; Store.save(); route(); });
     bind('#dAr', 'input', function (el) {
       S().arSize = +el.value; document.getElementById('dArV').textContent = el.value;
       $app.querySelectorAll('.verse .ar').forEach(function (x) { x.style.fontSize = el.value + 'px'; }); Store.save();
     });
   }
+  function tajOn() { return RIW() === 'hafs' && S().tajweed; }
+  function tajHtml(tx) {
+    var out = '', re = /\[([a-z])(?::\d+)?\[([^\]]*)\]/g, m, last = 0;
+    while ((m = re.exec(tx))) { out += esc(tx.slice(last, m.index)) + '<span class="tj-' + m[1] + '">' + esc(m[2]) + '</span>'; last = re.lastIndex; }
+    return out + esc(tx.slice(last));
+  }
+  function arHtml(v) { return tajOn() && v.tj ? tajHtml(v.tj) : esc(v.ar); }
+  // versets d'une sourate (+ tajwid si activé)
+  function loadVerses(s) {
+    return Q.fetchSurah(s, RIW()).then(function (vs) {
+      if (!tajOn()) return vs;
+      return Q.fetchTajweed(s).then(function (tj) {
+        if (tj.length === vs.length) vs = vs.map(function (v, i) { var c = {}; for (var k in v) c[k] = v[k]; c.tj = tj[i]; return c; });
+        return vs;
+      }).catch(function (e) { showError('Tajwid', e); return vs; });
+    });
+  }
+  var TJ_LEGEND = [['n', 'Madd 2'], ['p', 'Madd 2-4-6'], ['o', 'Madd 4-5'], ['m', 'Madd 6'], ['q', 'Qalqala'], ['g', 'Ghunna'], ['f', 'Ikhfa'], ['c', 'Ikhfa shafawi'], ['a', 'Idgham (ghunna)'], ['u', 'Idgham (sans)'], ['w', 'Idgham shafawi'], ['i', 'Iqlab'], ['h', 'Non prononcé']];
+  function tajLegend() { return '<div class="tj-legend">' + TJ_LEGEND.map(function (x) { return '<span class="tj-' + x[0] + '">■ ' + x[1] + '</span>'; }).join('') + '</div>'; }
   function textBlock(v, masked) {
-    return '<div class="ar' + (masked ? ' masked' : '') + '" style="font-size:' + S().arSize + 'px">' + esc(v.ar) + '</div>' +
+    return '<div class="ar' + (masked ? ' masked' : '') + '" style="font-size:' + S().arSize + 'px">' + arHtml(v) + '</div>' +
       (RIW() !== 'hafs' || !v.tr ? '' : '<div class="tr"' + (S().translit ? '' : ' hidden') + '>' + esc(S().trStyle === 'en' ? v.tr : Q.frTranslit(v.tr)) + '</div>') +
       '<div class="fr"' + (S().trans ? '' : ' hidden') + '>' + esc(v.fr) + '</div>';
   }
@@ -1413,6 +1499,7 @@
       }).join('');
       document.getElementById('verses').innerHTML = basmala(s) + html + credits();
       syncHighlight();
+      if (S().similar !== false) addSimilar(s, r[0]);
     };
     renderChips();
     bindDisplay(renderVerses);
@@ -1449,7 +1536,7 @@
       }
     }));
 
-    Q.fetchSurah(s, RIW()).then(function (vs) {
+    loadVerses(s).then(function (vs) {
       if (A.view !== 'surah:' + s) return;
       VS = vs; renderVerses(); renderChips();
       if (startA > 1) { var el = document.getElementById('v' + startA); if (el) el.scrollIntoView({ block: 'center' }); }
@@ -1457,6 +1544,134 @@
       showError('Chargement du texte', e);
       var box = document.getElementById('verses'); if (box) box.innerHTML = '<div class="empty">Texte indisponible (connexion ?). Le marquage et la répétition audio restent possibles au-dessus.</div>';
     });
+  }
+
+  // ajoute « ≈ N versets proches » sous chaque verset concerné
+  function addSimilar(s, base) {
+    Q.buildSimilar().then(function () {
+      if (A.view !== 'surah:' + s) return;
+      document.querySelectorAll('#verses .verse').forEach(function (el) {
+        var a = +el.id.slice(1), list = Q.similarTo(base + a - 1);
+        if (!list.length || el.querySelector('.simbox')) return;
+        var known = list.filter(function (x) { return A.arr[x.g] === 2; }).length;
+        var box = document.createElement('div'); box.className = 'simbox';
+        box.innerHTML = '<button class="simchip' + (known ? ' warn' : '') + '">≈ ' + list.length + ' verset' + (list.length > 1 ? 's' : '') + ' proche' + (list.length > 1 ? 's' : '') + (known ? ' · dont ' + known + ' que tu connais' : '') + '</button><div class="simlist" hidden>' +
+          list.map(function (x) {
+            var sa2 = Q.sa(x.g), words = Q._all[x.g];
+            return '<a href="#/s/' + sa2[0] + '/' + sa2[1] + '" class="simrow"><b>' + esc(Q.surahName(sa2[0])) + ' ' + sa2[0] + ':' + sa2[1] + '</b>' + (A.arr[x.g] === 2 ? ' <span class="simk">tu le connais</span>' : '') +
+              '<span class="ar" style="font-size:18px;line-height:1.7;display:block">' + esc(words.slice(0, 14).join(' ')) + (words.length > 14 ? '…' : '') + '</span></a>';
+          }).join('') + '<div class="muted xs">Versets qui partagent une même expression (calcul automatique) : attention aux confusions.</div></div>';
+        box.querySelector('.simchip').onclick = function () { var l = box.querySelector('.simlist'); l.hidden = !l.hidden; };
+        el.appendChild(box);
+      });
+    }).catch(function (e) { showError('Versets similaires (connexion ?)', e); });
+  }
+
+  // ---------- vue mushaf (page par page) ----------
+  function viewMushaf(p) {
+    p = Math.max(1, Math.min(604, p || 1));
+    var r = Q.pageRange(p), surahs = Q.surahsInRange(r);
+    var h = '<div class="page mushaf-page"><div class="row"><a href="#/read" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a>' +
+      '<div style="flex:1;min-width:0;text-align:center"><b>' + surahs.map(function (s) { return esc(Q.surahName(s)); }).join(' · ') + '</b><div class="muted xs">Juz ' + Q.juzOf(r[0]) + ' · Hizb ' + Q.hizbOf(r[0]) + '</div></div>' +
+      '<button class="iconbtn" id="mPlay" aria-label="Écouter la page">' + ic('play', 18) + '</button></div>' +
+      '<div class="mushaf" id="mText"><div class="empty">Chargement de la page…</div></div>' +
+      '<div class="row between"><button class="btn sm ghost" id="mNext"' + (p >= 604 ? ' disabled' : '') + '>' + ic('back', 16) + ' Page suivante</button>' +
+      '<label class="row small muted" style="gap:6px">Page <input class="mini" type="number" id="mGo" min="1" max="604" value="' + p + '"></label>' +
+      '<button class="btn sm ghost" id="mPrev"' + (p <= 1 ? ' disabled' : '') + '>Précédente ' + ic('next', 16) + '</button></div>' +
+      '<div class="muted xs" style="text-align:center">Glisse vers la droite pour la page suivante (sens de lecture du mushaf). Touche un verset pour l\'écouter. Le texte suit le contenu exact des pages du mushaf de Médine, sans sa mise en lignes.</div></div>';
+    mount(h, 'read');
+    var rd = RD(); rd.lastPage = p; Store.save();
+    var enter = Date.now();
+    var go = function (n) {
+      if (Date.now() - enter > 15000) for (var g = r[0]; g <= r[1]; g++) { var x = Q.sa(g); markRead(x[0], x[1]); } // page lue
+      location.hash = '#/mushaf/' + n;
+    };
+    bind('#mNext', 'click', function () { if (p < 604) go(p + 1); });
+    bind('#mPrev', 'click', function () { if (p > 1) go(p - 1); });
+    bind('#mGo', 'change', function (el) { var n = Math.max(1, Math.min(604, +el.value || p)); if (n !== p) go(n); });
+    var box = document.getElementById('mText'), x0 = null, y0 = null;
+    box.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    box.addEventListener('touchend', function (e) {
+      if (x0 === null) return; var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (dx > 0 && p < 604) go(p + 1); else if (dx < 0 && p > 1) go(p - 1); }
+    }, { passive: true });
+    Promise.all(surahs.map(loadVerses)).then(function (lists) {
+      if (A.view !== 'mushaf:' + p) return;
+      var html = '';
+      surahs.forEach(function (s, k) {
+        var sr = Q.surahRange(s);
+        lists[k].forEach(function (v) {
+          var gi = sr[0] + v.a - 1; if (gi < r[0] || gi > r[1]) return;
+          if (v.a === 1) html += '<div class="msurah"><span class="ar-name">سورة ' + esc(Q.surahAr(s)) + '</span><span class="muted xs">' + esc(Q.surahName(s)) + ' · ' + Q.surahLen(s) + ' versets</span></div>' +
+            (s !== 1 && s !== 9 ? '<div class="mbasmala">' + (RIW() === 'hafs' ? 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ' : 'بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ') + '</div>' : '');
+          html += '<span class="mv" data-s="' + s + '" data-a="' + v.a + '">' + arHtml(v) + ' <span class="mnum">﴿' + Q.arDigits(v.a) + '﴾</span></span> ';
+        });
+      });
+      box.innerHTML = '<div class="mtext" style="font-size:' + Math.max(20, S().arSize - 2) + 'px">' + html + '</div><div class="mfoot">' + Q.arDigits(p) + '</div>';
+    }).catch(function (e) { showError('Page du mushaf', e); box.innerHTML = '<div class="empty">Page indisponible (connexion ?).</div>'; });
+    box.addEventListener('click', safe('Mushaf', function (e) {
+      var v = e.target.closest('.mv'); if (!v) return;
+      box.querySelectorAll('.mv.on').forEach(function (x) { x.classList.remove('on'); }); v.classList.add('on');
+      playPlan(+v.dataset.s, simplePlan(+v.dataset.a, +v.dataset.a), { onVerseEnd: markRead, tag: 'mv' });
+    }));
+    bind('#mPlay', 'click', function () {
+      var plan = []; for (var g = r[0]; g <= r[1]; g++) { var x = Q.sa(g); plan.push({ s: x[0], a: x[1], info: Q.surahName(x[0]) + ' ' + x[1] }); }
+      playPlan(plan[0].s, plan, { onVerseEnd: markRead, tag: 'mpage:' + p, title: 'Page ' + p });
+    });
+  }
+
+  // ---------- statistiques et prévision ----------
+  function viewStats() {
+    var L = D().log, st = Q.stats(A.arr), t0 = today(), i;
+    var days = []; for (i = 89; i >= 0; i--) days.push(addDays(t0, -i));
+    var mem = new Array(90), cur = st.mem;
+    for (i = 89; i >= 0; i--) { mem[i] = Math.max(0, cur); cur -= (L[days[i]] && L[days[i]].l) || 0; }
+    var l28 = 0, r28 = 0, rd28 = 0;
+    for (i = 0; i < 28; i++) { var x = L[addDays(t0, -i)]; if (x) { l28 += x.l || 0; r28 += x.r || 0; rd28 += x.rd || 0; } }
+    var rate = l28 / 28;
+    var ds = Object.keys(L).sort(), best = 0, run = 0, prev = null;
+    ds.forEach(function (d) { var a = L[d]; if (!a || !((a.l || 0) + (a.r || 0) + (a.rd || 0))) return; run = prev && addDays(prev, 1) === d ? run + 1 : 1; prev = d; if (run > best) best = run; });
+    var totR = 0, totRd = 0; ds.forEach(function (d) { totR += L[d].r || 0; totRd += L[d].rd || 0; });
+    var when = function (rem) {
+      if (!rem) return 'terminé ✓';
+      if (!rate) return 'pas encore de rythme (apprends quelques versets cette semaine)';
+      var n = Math.ceil(rem / rate), d = addDays(t0, n);
+      return fmtDate(d, { day: 'numeric', month: 'long', year: 'numeric' }) + ' <span class="muted">(' + (n > 365 ? (n / 365).toFixed(1).replace('.', ',') + ' ans' : n + ' jours') + ')</span>';
+    };
+    // courbe 90 jours
+    var W = 340, H = 130, mx = Math.max(1, Math.max.apply(null, mem)), mn = Math.min.apply(null, mem);
+    if (mx === mn) mn = Math.max(0, mx - 1);
+    var pts = mem.map(function (v, k) { return [k / 89 * (W - 10) + 5, H - 18 - (v - mn) / (mx - mn) * (H - 34)]; });
+    var path = pts.map(function (q, k) { return (k ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join(' ');
+    var area = path + ' L' + pts[89][0].toFixed(1) + ' ' + (H - 18) + ' L' + pts[0][0].toFixed(1) + ' ' + (H - 18) + ' Z';
+    var chart = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chart" role="img" aria-label="Versets mémorisés sur 90 jours">' +
+      '<path d="' + area + '" style="fill:var(--gold-soft)"/><path d="' + path + '" style="fill:none;stroke:var(--gold);stroke-width:2.5;stroke-linejoin:round"/>' +
+      '<text x="5" y="12" style="fill:var(--muted);font-size:10px">' + mx + '</text><text x="5" y="' + (H - 4) + '" style="fill:var(--muted);font-size:10px">' + esc(fmtDate(days[0], { day: 'numeric', month: 'short' })) + '</text>' +
+      '<text x="' + (W - 5) + '" y="' + (H - 4) + '" text-anchor="end" style="fill:var(--muted);font-size:10px">aujourd\'hui</text></svg>';
+    var bars = function (key, color, label) {
+      var vals = []; for (var k = 29; k >= 0; k--) { var y = L[addDays(t0, -k)]; vals.push((y && y[key]) || 0); }
+      var m2 = Math.max(1, Math.max.apply(null, vals)), bw = 340 / 30;
+      return '<div class="col" style="gap:4px"><div class="row between small"><span>' + label + '</span><span class="muted">' + vals.reduce(function (a, b) { return a + b; }, 0) + ' sur 30 j</span></div>' +
+        '<svg viewBox="0 0 340 50" class="chart sm" aria-hidden="true">' + vals.map(function (v, k) { var hh = v / m2 * 46; return '<rect x="' + (k * bw + 1).toFixed(1) + '" y="' + (48 - hh).toFixed(1) + '" width="' + (bw - 2).toFixed(1) + '" height="' + Math.max(v ? 2 : 0, hh).toFixed(1) + '" rx="2" style="fill:' + color + '"/>'; }).join('') + '</svg></div>';
+    };
+    var h = '<div class="page">' + learnTabs('stats') + '<h1>Statistiques</h1>' +
+      '<div class="stats3"><div class="stat"><span class="muted xs">Mémorisés</span><b>' + st.mem + '<span class="muted" style="font-size:12px"> v.</span></b></div>' +
+      '<div class="stat"><span class="muted xs">Rythme (28 j)</span><b>' + (rate >= 10 ? Math.round(rate) : rate.toFixed(1).replace('.', ',')) + '<span class="muted" style="font-size:12px"> v./j</span></b></div>' +
+      '<div class="stat"><span class="muted xs">Meilleure série</span><b>' + best + '<span class="muted" style="font-size:12px"> j</span></b></div></div>' +
+      '<div class="card col"><h2>Progression · 90 jours</h2>' + chart + '<div class="muted xs">Les sourates marquées d\'un coup (ce que tu connaissais déjà) comptent dans le point de départ.</div></div>' +
+      '<div class="card col"><h2>À ce rythme…</h2>';
+    var g = D().goal;
+    if (g) {
+      var gi = goalInfo(g);
+      h += '<div class="frow"><span>Objectif · ' + esc(goalTitle(g)) + '</span><b>' + when(gi.remaining) + '</b></div>';
+      if (g.deadline && gi.remaining && rate) { var nd = addDays(t0, Math.ceil(gi.remaining / rate)); h += '<div class="small" style="color:' + (nd <= g.deadline ? 'var(--green)' : 'var(--red-t)') + '">' + (nd <= g.deadline ? 'Tu es dans les temps pour le ' : 'Attention : en retard sur ta date du ') + esc(fmtDate(g.deadline, { day: 'numeric', month: 'long' })) + '</div>'; }
+    }
+    var inProg = []; for (var j = 1; j <= 30; j++) { var jr = Q.rangePct(A.arr, Q.juzRange(j)); if (jr.mem && jr.mem < jr.tot) inProg.push({ j: j, p: jr.mem / jr.tot, rem: jr.tot - jr.mem }); }
+    inProg.sort(function (a, b) { return b.p - a.p; }).slice(0, 3).forEach(function (x) { h += '<div class="frow"><span>Juz ' + x.j + ' <span class="muted">(' + Math.round(x.p * 100) + ' %)</span></span><b>' + when(x.rem) + '</b></div>'; });
+    h += '<div class="frow"><span>Coran complet</span><b>' + when(Q.N - st.mem) + '</b></div></div>' +
+      '<div class="card col" style="gap:14px"><h2>Activité · 30 jours</h2>' + bars('l', 'var(--gold)', 'Versets appris') + bars('r', 'var(--green)', 'Pages révisées') + bars('rd', 'var(--blue)', 'Versets lus') + '</div>' +
+      '<div class="stats3"><div class="stat"><span class="muted xs">Juz complets</span><b>' + st.juzDone + '</b></div><div class="stat"><span class="muted xs">Révisions</span><b>' + totR + '</b></div><div class="stat"><span class="muted xs">Khatmas</span><b>' + RD().khatma.n + '</b></div></div></div>';
+    mount(h, 'learn');
   }
 
   // ---------- lecture libre (marque-page, compteur par verset, khatma) ----------
@@ -1511,6 +1726,7 @@
       '<div class="stats3"><div class="stat"><span class="muted xs">Aujourd\'hui</span><b>' + todayRd + '<span class="muted" style="font-size:12px"> v.</span></b></div>' +
       '<div class="stat"><span class="muted xs">7 jours</span><b>' + week + '<span class="muted" style="font-size:12px"> v.</span></b></div>' +
       '<div class="stat"><span class="muted xs">Lectures</span><b>' + total + '</b></div></div>' +
+      '<a class="card link" href="#/mushaf/' + (rd.lastPage || 1) + '"><div class="icon-box" style="background:var(--gold-soft)">' + ic('book', 22, 'var(--gold)') + '</div><div style="flex:1"><div style="font-weight:600">Mode mushaf</div><div class="muted small">Page par page' + (rd.lastPage ? ' · reprendre page ' + rd.lastPage : ' · 604 pages') + '</div></div>' + ic('next', 18, 'var(--muted)') + '</a>' +
       '<input type="text" id="rsearch" placeholder="Chercher une sourate (nom ou numéro)…">' +
       '<div class="col" style="gap:6px" id="rlist">';
     for (var s = 1; s <= 114; s++) {
@@ -1543,7 +1759,7 @@
       '<div style="flex:1;min-width:0"><div style="font-size:19px;font-weight:700">' + s + ' · ' + esc(Q.surahName(s)) + '</div><div class="muted small">' + len + ' versets · lecture</div></div>' +
       '<div class="ar-name" style="font-size:28px">' + esc(Q.surahAr(s)) + '</div></div>' +
       '<div class="row wrap"><button class="btn sm" id="playAll" data-label="Écouter d\'ici" data-tag="read:' + s + '"></button>' +
-      '<a class="btn sm ghost" href="#/s/' + s + '/' + startA + '">' + ic('plus', 16) + ' Apprendre</a><span class="muted small" id="repStatus" style="margin-left:auto"></span></div>' +
+      '<a class="btn sm ghost" href="#/s/' + s + '/' + startA + '">' + ic('plus', 16) + ' Apprendre</a><a class="btn sm ghost" href="#/mushaf/' + Q.pageOf(Q.g(s, startA)) + '">' + ic('book', 16) + ' Mushaf</a><span class="muted small" id="repStatus" style="margin-left:auto"></span></div>' +
       displayPanel() +
       '<div id="verses" class="col"><div class="empty">Chargement du texte…</div></div>' +
       '<div class="row" style="justify-content:space-between">' +
@@ -1587,7 +1803,7 @@
       var a = +b.dataset.a;
       if (P.playing && P.tag === 'v:' + s + ':' + a) stopAudio(); else playPlan(s, simplePlan(a, a), { onVerseEnd: markRead, tag: 'v:' + s + ':' + a });
     }));
-    Q.fetchSurah(s, RIW()).then(function (vs) {
+    loadVerses(s).then(function (vs) {
       if (A.view !== 'read:' + s) return;
       VS = vs; renderVerses();
       if (startA > 1) { var el = document.getElementById('v' + startA); if (el) el.scrollIntoView({ block: 'start' }); }
@@ -1766,7 +1982,7 @@
           '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       } else if (cat === 'about') {
         h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
-          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 12 (pochettes des récitateurs)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 13 (mushaf, tajwid, versets proches, stats)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
           '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
           '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>';
       }
@@ -2045,6 +2261,8 @@
         if (parts[1]) { A.view = 'read:' + (+parts[1]); viewReader(+parts[1], +parts[2] || 1); }
         else { A.view = 'read'; viewReadHome(); }
       }
+      else if (v === 'mushaf') { A.view = 'mushaf:' + Math.max(1, Math.min(604, +parts[1] || 1)); viewMushaf(+parts[1] || 1); }
+      else if (v === 'stats') { A.view = 'stats'; viewStats(); }
       else if (v === 'listen') {
         var sub = parts[1] || '';
         if (sub === 'reciters') { A.view = 'reciters'; viewReciters(); }
@@ -2070,7 +2288,7 @@
   }
   Store.onRemote = function () {
     rebuildArr();
-    if (['home', 'map', 'goal', 'review', 'profile', 'listen', 'read'].indexOf(A.view) >= 0) route();
+    if (['home', 'map', 'goal', 'review', 'profile', 'listen', 'read', 'stats'].indexOf(A.view) >= 0) route();
     else toast('Mis à jour depuis un autre appareil');
   };
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
