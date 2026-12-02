@@ -402,24 +402,33 @@
     });
     if (A.mapSel) renderDetail();
   }
-  // Liste rapide : 1 toucher = sourate entière mémorisée ; « tout le juz » ; annuler
+  function quickRow(s) {
+    var sr = Q.surahRange(s), r = Q.rangePct(A.arr, sr), full = r.mem === r.tot, part = !full && (r.mem + r.cours) > 0, open = A.qOpen === s;
+    var h = '<div class="card qrow2' + (open ? ' open' : '') + '" data-s="' + s + '" data-q="' + esc((s + ' ' + Q.surahName(s)).toLowerCase()) + '">' +
+      '<div class="row" style="gap:10px"><a href="#/s/' + s + '" class="qname"><b>' + s + ' · ' + esc(Q.surahName(s)) + '</b><span class="muted xs qsub">' + (full ? 'Connue en entier' : part || open ? r.mem + ' / ' + r.tot + ' versets connus' : r.tot + ' versets') + '</span></a>' +
+      '<span class="ar-name" style="font-size:19px">' + esc(Q.surahAr(s)) + '</span></div>' +
+      '<div class="qbtns"><button class="qb' + (full ? ' on' : '') + '" data-qk="all" data-s="' + s + '">' + ic('check', 15) + ' Je connais</button>' +
+      '<button class="qb' + (part || open ? ' on2' : '') + '" data-qk="part" data-s="' + s + '">En partie' + (open ? ' ▴' : ' ▾') + '</button>' +
+      ((full || part) ? '<button class="qb x" data-qk="none" data-s="' + s + '" aria-label="Effacer ' + esc(Q.surahName(s)) + '">✕</button>' : '') + '</div>';
+    if (open) {
+      h += '<div class="muted xs">Touche les versets que tu <b>ne connais pas</b> (ils passent en gris). Retouche pour corriger.</div><div class="qvs">';
+      for (var g = sr[0]; g <= sr[1]; g++) h += '<button class="qv s' + (A.arr[g] === 2 ? 2 : 0) + '" data-qk="v" data-s="' + s + '" data-g="' + g + '">' + (g - sr[0] + 1) + '</button>';
+      h += '</div><button class="btn sm ghost" data-qk="part" data-s="' + s + '">Terminé</button>';
+    }
+    return h + '</div>';
+  }
+  // Liste rapide : « Je connais » / « En partie » (on retire les versets inconnus) ; « tout le juz » ; annuler
   function viewQuick(head, st) {
     var arr = A.arr, start = {};
     for (var s = 1; s <= 114; s++) { var j = Q.juzOf(Q.surahRange(s)[0]); (start[j] = start[j] || []).push(s); }
     var h = head;
-    if (!st.mem && !st.cours) h += '<div class="card small" style="line-height:1.55;border-color:var(--gold)"><b>Commence par indiquer ce que tu connais déjà.</b><br>Touche le cercle d\'une sourate pour la marquer comme mémorisée, ou « Tout le juz ». Touche le nom pour marquer seulement certains versets.</div>';
+    if (!st.mem && !st.cours) h += '<div class="card small" style="line-height:1.55;border-color:var(--gold)"><b>Indique ce que tu connais déjà.</b><br>Fais défiler et touche <b>Je connais</b> sur chaque sourate apprise. Si tu ne la connais pas en entier, touche <b>En partie</b> puis les versets que tu ne connais pas.</div>';
     h += '<input type="text" id="qSearch" placeholder="Chercher une sourate (nom ou numéro)…"><div class="col" style="gap:14px" id="qList">';
     for (var jz = 30; jz >= 1; jz--) {
       var jr = Q.rangePct(arr, Q.juzRange(jz)), full = jr.mem === jr.tot;
       h += '<div class="qgroup" data-juz="' + jz + '"><div class="row between qhead"><div><b>Juz ' + jz + '</b> <span class="muted xs">' + Math.round(jr.mem / jr.tot * 100) + ' %</span></div>' +
         '<button class="btn sm ' + (full ? 'ghost' : '') + '" data-qjuz="' + jz + '">' + (full ? 'Effacer le juz' : ic('check', 14) + ' Tout le juz') + '</button></div><div class="col" style="gap:6px">';
-      (start[jz] || []).forEach(function (s) {
-        var r = Q.rangePct(arr, Q.surahRange(s)), state = r.mem === r.tot ? 'full' : (r.mem + r.cours) ? 'part' : 'none';
-        h += '<div class="card row qrow2" data-s="' + s + '" data-q="' + esc((s + ' ' + Q.surahName(s)).toLowerCase()) + '">' +
-          '<button class="qstate ' + state + '" data-qs="' + s + '" aria-label="' + (state === 'full' ? 'Retirer' : 'Marquer mémorisée') + ' : ' + esc(Q.surahName(s)) + '">' + (state === 'full' ? ic('check', 18) : state === 'part' ? '<span>' + r.mem + '</span>' : '') + '</button>' +
-          '<a href="#/s/' + s + '" class="qname"><b>' + s + ' · ' + esc(Q.surahName(s)) + '</b><span class="muted xs">' + r.tot + ' versets' + (state === 'part' ? ' · ' + r.mem + ' mémorisés' + (r.cours ? ', ' + r.cours + ' en cours' : '') : '') + '</span></a>' +
-          '<span class="ar-name" style="font-size:19px">' + esc(Q.surahAr(s)) + '</span></div>';
-      });
+      (start[jz] || []).forEach(function (s) { h += quickRow(s); });
       h += '</div></div>';
     }
     h += '</div></div>';
@@ -435,11 +444,41 @@
       });
     };
     var rng = function (r) { var l = []; for (var g = r[0]; g <= r[1]; g++) l.push(g); return l; };
-    bind('[data-qs]', 'click', function (el) {
-      var s = +el.dataset.qs, r = Q.surahRange(s), x = Q.rangePct(A.arr, r);
-      if (x.mem === x.tot) apply(rng(r), 0, Q.surahName(s) + ' retirée');
-      else apply(rng(r), 2, Q.surahName(s) + ' mémorisée ✓');
-    });
+    var refreshRow = function (s) {
+      var old = $app.querySelector('.qrow2[data-s="' + s + '"]'); if (!old) return;
+      var tmp = document.createElement('div'); tmp.innerHTML = quickRow(s); old.replaceWith(tmp.firstChild);
+      var jz = Q.juzOf(Q.surahRange(s)[0]), g = $app.querySelector('.qgroup[data-juz="' + jz + '"]');
+      if (g) { var jr = Q.rangePct(A.arr, Q.juzRange(jz)); g.querySelector('.qhead .muted').textContent = Math.round(jr.mem / jr.tot * 100) + ' %'; }
+      var tot = $app.querySelector('.row.between .muted.small'); if (tot) { var s2 = Q.stats(A.arr); tot.textContent = pct(S().pct === 'pages' ? s2.pctPages : s2.pctVerses) + ' %'; }
+    };
+    var setRow = function (s, val, label) {
+      var list = rng(Q.surahRange(s)), before = list.map(function (g) { return A.arr[g]; });
+      setStatus(list, val, { nolog: true }); refreshRow(s);
+      if (label) toastAction(label, 'Annuler', function () {
+        [2, 1, 0].forEach(function (v) { var l2 = list.filter(function (g, i) { return before[i] === v; }); if (l2.length) setStatus(l2, v, { nolog: true }); });
+        refreshRow(s);
+      });
+    };
+    if (!A.qBound) A.qBound = true, $app.addEventListener('click', safe('Marquage', function (e) {
+      var b = e.target.closest('[data-qk]'); if (!b || !$app.contains(b) || A.view !== 'map') return;
+      var s = +b.dataset.s, k = b.dataset.qk, r = Q.surahRange(s), x = Q.rangePct(A.arr, r);
+      if (k === 'all') { A.qOpen = A.qOpen === s ? null : A.qOpen; setRow(s, x.mem === x.tot ? 0 : 2, x.mem === x.tot ? Q.surahName(s) + ' retirée' : Q.surahName(s) + ' : je connais ✓'); }
+      else if (k === 'part') {
+        if (A.qOpen === s) { A.qOpen = null; refreshRow(s); return; }
+        A.qOpen = s;
+        if (!x.mem && !x.cours) setRow(s, 2); else refreshRow(s); // on part de « tout connu », tu retires ce que tu ne connais pas
+      } else if (k === 'none') { A.qOpen = A.qOpen === s ? null : A.qOpen; setRow(s, 0, Q.surahName(s) + ' effacée'); }
+      else if (k === 'v') {
+        var g = +b.dataset.g, v = A.arr[g] === 2 ? 0 : 2; setStatus([g], v, { nolog: true });
+        b.className = 'qv s' + v; refreshCount(s);
+      }
+    }));
+    var refreshCount = function (s) {
+      var row = $app.querySelector('.qrow2[data-s="' + s + '"]'); if (!row) return;
+      var x = Q.rangePct(A.arr, Q.surahRange(s));
+      row.querySelector('.qsub').textContent = x.mem + ' / ' + x.tot + ' versets connus';
+      row.querySelector('[data-qk="all"]').classList.toggle('on', x.mem === x.tot);
+    };
     bind('[data-qjuz]', 'click', function (el) {
       var j = +el.dataset.qjuz, r = Q.juzRange(j), x = Q.rangePct(A.arr, r);
       if (x.mem === x.tot) { if (confirm('Effacer tout le juz ' + j + ' ?')) apply(rng(r), 0, 'Juz ' + j + ' effacé'); }
@@ -1982,7 +2021,7 @@
           '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       } else if (cat === 'about') {
         h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
-          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 13 (mushaf, tajwid, versets proches, stats)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 14 (marquage rapide « Je connais / En partie »)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
           '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
           '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>';
       }
@@ -2097,7 +2136,7 @@
       '<div class="col tour-body">' + art + '<h1>' + sl[1] + '</h1><p class="muted" style="line-height:1.65;margin:0;font-size:15px">' + sl[2] + '</p></div>' +
       '<div class="row">' + (i ? '<button class="btn ghost" id="tPrev" style="flex:1">Précédent</button>' : '') + '<button class="btn" id="tNext" style="flex:2">' + (last ? 'C\'est parti' : 'Suivant') + '</button></div></div>';
     mount(h, null);
-    var end = function () { A.tourI = 0; D().profile.tour = true; Store.saveSoon(); location.hash = '#/home'; route(); };
+    var end = function () { var st0 = Q.stats(A.arr); A.tourI = 0; D().profile.tour = true; Store.saveSoon(); if (!st0.mem && !st0.cours) { A.mapMode = 'quick'; location.hash = '#/map'; } else location.hash = '#/home'; route(); };
     bind('#tSkip', 'click', end);
     bind('#tPrev', 'click', function () { A.tourI = i - 1; viewTour(); });
     bind('#tNext', 'click', function () { if (last) end(); else { A.tourI = i + 1; viewTour(); } });
@@ -2178,7 +2217,7 @@
       }).catch(function () {});
     }
     toast('Réglages enregistrés');
-    var target = { memorize: '#/goal', revise: '#/map', read: '#/read', listen: '#/listen' }[o.goal] || '#/home';
+    var target = { memorize: '#/map', revise: '#/map', read: '#/read', listen: '#/listen' }[o.goal] || '#/home';
     if (location.hash === target) route(); else location.hash = target;
   }
 
