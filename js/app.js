@@ -46,6 +46,7 @@
     heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
     heartf: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="currentColor"/>',
     shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/>',
+    chev: '<path d="m6 9 6 6 6-6"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h9"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
     up: '<path d="m6 14 6-6 6 6"/>',
@@ -68,9 +69,26 @@
   }
 
   // ---------- thèmes ----------
-  var THEMES = [['nuit', 'Nuit', '#0E1512', '#D9B26F', '#16201B'], ['clair', 'Clair', '#F5F2EA', '#8C5E14', '#FFFFFF'], ['sable', 'Sable', '#F1E7D2', '#8A5A14', '#F8F0DE'],
-    ['bleu', 'Nuit bleue', '#0D1220', '#E2B96F', '#141B2D'], ['noir', 'Noir (OLED)', '#000000', '#D9B26F', '#0B0B0B'],
-    ['rose', 'Rose', '#FBF1F3', '#B4546E', '#FFFFFF'], ['prune', 'Prune', '#1A1018', '#E8A3B8', '#24161F']];
+  var THEMES = [['nuit', 'Nuit', '#0E1512', '#D9B26F', '#16201B', '#EDE6D6'], ['clair', 'Clair', '#F5F2EA', '#8C5E14', '#FFFFFF', '#1F2420'], ['sable', 'Sable', '#F1E7D2', '#8A5A14', '#F8F0DE', '#2B2215'],
+    ['bleu', 'Nuit bleue', '#0D1220', '#E2B96F', '#141B2D', '#E6E9F2'], ['noir', 'Noir (OLED)', '#000000', '#D9B26F', '#0B0B0B', '#EDE6D6'],
+    ['rose', 'Rose', '#FBF1F3', '#B4546E', '#FFFFFF', '#3A1E27'], ['prune', 'Prune', '#1A1018', '#E8A3B8', '#24161F', '#F3E4EA']];
+  // aperçu miniature d'un thème (faux écran d'accueil)
+  function themePreview(x, on) {
+    var bg = x[2], ac = x[3], cd = x[4], tx = x[5];
+    return '<button class="tprev' + (on ? ' on' : '') + '" data-thp="' + x[0] + '" style="--b:' + bg + ';--a:' + ac + ';--c:' + cd + ';--t:' + tx + '" aria-label="Thème ' + x[1] + '">' +
+      '<span class="tp-scr"><span class="tp-h">Salam</span>' +
+      '<span class="tp-card"><svg viewBox="0 0 36 36" width="30" height="30"><circle cx="18" cy="18" r="14" fill="none" stroke="' + tx + '" stroke-opacity=".15" stroke-width="5"/><circle cx="18" cy="18" r="14" fill="none" stroke="' + ac + '" stroke-width="5" stroke-dasharray="55 88" transform="rotate(-90 18 18)"/></svg><span class="tp-lines"><i></i><i style="width:60%"></i></span></span>' +
+      '<span class="tp-ar">بِسْمِ ٱللَّهِ</span><span class="tp-btn"></span><span class="tp-nav"><i></i><i></i><i></i><i></i></span></span>' +
+      '<b>' + x[1] + (on ? ' ✓' : '') + '</b></button>';
+  }
+  function themeGrid(sel) { return '<div class="tgrid">' + THEMES.map(function (x) { return themePreview(x, x[0] === sel); }).join('') + '</div>'; }
+  function viewThemePick() {
+    var sel = S().theme || 'nuit';
+    mount('<div class="page" style="padding-top:24px"><h1 style="text-align:center">Choisis ton thème</h1><p class="muted" style="text-align:center;margin:0">Touche un aperçu pour l\'essayer. Tu pourras le changer plus tard dans Profil › Apparence.</p>' +
+      themeGrid(sel) + '<button class="btn" id="tpOk">Continuer avec « ' + esc((THEMES.filter(function (x) { return x[0] === sel; })[0] || THEMES[0])[1]) + ' »</button></div>', null);
+    bind('[data-thp]', 'click', function (el) { S().theme = el.dataset.thp; applyTheme(el.dataset.thp); viewThemePick(); });
+    bind('#tpOk', 'click', function () { D().profile.themeOk = true; Store.saveSoon(); route(); });
+  }
   function applyTheme(th) {
     var x = THEMES.filter(function (y) { return y[0] === th; })[0] || THEMES[0];
     document.documentElement.setAttribute('data-theme', x[0]);
@@ -232,6 +250,7 @@
   }
   function mount(html, on) {
     if (A.io) { A.io.disconnect(); A.io = null; }
+    document.body.classList.remove('np-open');
     $app.innerHTML = html + (on ? nav(on) : '');
     renderMini();
     try { hydrateCovers(); } catch (e) {}
@@ -314,8 +333,19 @@
       '<div class="small row"><span class="sw" style="background:var(--gold)"></span>Mémorisé · ' + st.surahsDone + ' sourates</div>' +
       '<div class="small row"><span class="sw" style="background:var(--partial)"></span>En cours · ' + st.cours + ' versets</div></div></div>';
 
+    var known = st.mem + st.cours > 0, starter = !known || !d.goal;
+    if (starter) {
+      var stp = function (done, n, href, title, sub) {
+        return '<a class="card link alt" href="' + href + '"' + (done ? ' style="opacity:.6"' : '') + '><div class="stepn' + (done ? ' done' : '') + '">' + (done ? ic('check', 18) : n) + '</div><div style="flex:1"><div style="font-weight:600">' + title + '</div><div class="muted small">' + sub + '</div></div>' + ic('next', 18, 'var(--muted)') + '</a>';
+      };
+      h += '<h2>Pour bien démarrer</h2>' +
+        stp(known, 1, '#/map', 'Indique ce que tu connais déjà', known ? st.mem + ' versets notés' : 'Un toucher par sourate : « Je connais »') +
+        stp(!!d.goal, 2, '#/goal', 'Fixe ton objectif', 'L\'appli te calcule tes versets de chaque jour');
+    }
     h += '<h2>Aujourd\'hui</h2>';
     if (!d.goal) {
+      if (!starter) h += '<a class="card link alt" href="#/goal"><div class="icon-box" style="background:var(--gold-soft)">' + ic('goal', 22, 'var(--gold)') + '</div><div style="flex:1"><div style="font-weight:600">Fixe ton objectif</div><div class="muted small">L\'appli te calcule un programme jour par jour</div></div>' + ic('next', 18, 'var(--muted)') + '</a>';
+    } else if (false) {
       h += '<a class="card link alt" href="#/goal"><div class="icon-box" style="background:var(--gold-soft)">' + ic('goal', 22, 'var(--gold)') + '</div><div style="flex:1"><div style="font-weight:600">Fixe ton objectif</div><div class="muted small">L\'appli te calcule un programme jour par jour</div></div>' + ic('next', 18, 'var(--muted)') + '</a>';
     } else if (portion.rest) {
       h += '<div class="card alt"><div style="font-weight:600">Jour de repos</div><div class="muted small">Pas de nouveau verset aujourd\'hui, profites-en pour réviser.</div></div>';
@@ -331,7 +361,7 @@
         (portion.finished ? '' : '<button class="btn sm" style="flex:1" id="learned">' + ic('check', 16) + ' J\'ai appris</button>') + '</div></div>';
     }
     var rvDone = rv.doneToday.length;
-    h += '<a class="card link alt" href="#/review"><div class="icon-box" style="background:var(--green-soft)">' + ic('review', 22, 'var(--green)') + '</div><div style="flex:1">' +
+    if (known) h += '<a class="card link alt" href="#/review"><div class="icon-box" style="background:var(--green-soft)">' + ic('review', 22, 'var(--green)') + '</div><div style="flex:1">' +
       '<div class="muted small">Révision · ' + (rv.list.length ? rv.list.length + ' page' + (rv.list.length > 1 ? 's' : '') + ' · ~' + rv.list.length * 4 + ' min' : (rvDone ? rvDone + ' faite' + (rvDone > 1 ? 's' : '') + ' ✓' : 'rien à réviser')) + '</div>' +
       '<div style="font-weight:600;margin-top:2px">' + (rv.list.length ? esc(rv.list.slice(0, 2).map(function (p) { return pageLabel(+p); }).join(' · ')) : (st.mem ? 'Tout est à jour' : 'Marque ce que tu connais déjà')) + '</div></div>' + ic('next', 18, 'var(--muted)') + '</a>';
 
@@ -346,10 +376,10 @@
         '<div class="bar"><i style="width:' + gp + '%"></i></div>' +
         '<div class="muted small">' + (gi.late ? 'Date dépassée : mets à jour ta date' : gi.remaining + ' versets restants · ' + gi.per + ' / séance') + '</div></a>';
     }
-    if (!st.mem && !st.cours) h += '<a class="btn ghost" href="#/map">Indiquer ce que je connais déjà</a>';
-    h += '<div class="stats3"><div class="stat"><span class="muted xs">Juz complets</span><b>' + st.juzDone + '<span class="muted" style="font-size:12px"> / 30</span></b></div>' +
+    if (known) h += '<div class="stats3"><div class="stat"><span class="muted xs">Juz complets</span><b>' + st.juzDone + '<span class="muted" style="font-size:12px"> / 30</span></b></div>' +
       '<div class="stat"><span class="muted xs">Hizb complets</span><b>' + st.hizbDone + '<span class="muted" style="font-size:12px"> / 60</span></b></div>' +
-      '<div class="stat"><span class="muted xs">Cette semaine</span><b>+' + week + '<span class="muted" style="font-size:12px"> v.</span></b></div></div></div>';
+      '<div class="stat"><span class="muted xs">Cette semaine</span><b>+' + week + '<span class="muted" style="font-size:12px"> v.</span></b></div></div>';
+    h += '</div>';
     mount(h, 'home');
     bind('#iosX', 'click', function () { localStorage.setItem('hifz:iosTip', '1'); var b = document.getElementById('iosTip'); if (b) b.remove(); });
     bind('#learned', 'click', function () {
@@ -1264,52 +1294,94 @@
       mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div><div class="empty">Rien en cours de lecture.<br><a href="#/listen">Choisir une sourate</a></div></div>', 'listen');
       return;
     }
-    var t = SP.q[SP.idx], rep = { off: 'Répéter', all: 'Répéter tout', one: 'Répéter 1' }[SP.repeat];
-    var rate = S().rate || 1;
-    var h = '<div class="page now"><div class="row between"><a href="#/listen" class="iconbtn" aria-label="Réduire">' + ic('down', 20) + '</a>' +
-      '<div style="text-align:center;min-width:0"><div class="muted xs" style="text-transform:uppercase;letter-spacing:.08em">En lecture</div><div class="small" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(SP.title || t.rn) + '</div></div>' +
-      '<button class="iconbtn" id="npAdd" aria-label="Ajouter à une playlist">' + ic('plus', 20) + '</button></div>' +
-      '<div class="now-art"><img id="npArt" alt="" src="icon-512.png"></div>' +
-      '<div class="row between" style="align-items:flex-end"><div style="min-width:0"><div id="npTitle" data-k="' + SP.idx + '" style="font-size:24px;font-weight:700">' + esc(Q.surahName(t.s)) + '</div>' +
-      '<div class="muted">' + esc(t.rn) + ' · ' + Q.surahLen(t.s) + ' versets</div></div><div class="ar-name" style="font-size:26px">' + esc(Q.surahAr(t.s)) + '</div></div>' +
-      '<div class="col" style="gap:2px"><input type="range" id="npSeek" class="seek" min="0" max="0" value="0" aria-label="Position">' +
-      '<div class="row between muted xs"><span id="npCur">0:00</span><span id="npDur">--:--</span></div></div>' +
-      '<div class="row" style="justify-content:space-between;align-items:center">' +
-      '<button class="iconbtn ghostbtn" id="npBack" aria-label="Reculer de 10 s"><span class="skip">−10</span></button>' +
-      '<button class="iconbtn ghostbtn" id="npPrev" aria-label="Précédent">' + ic('back', 26) + '</button>' +
-      '<button class="iconbtn" id="npPlay" aria-label="Lecture / pause" style="width:76px;height:76px;border-radius:50%;background:var(--gold);color:var(--gold-ink);border:0;box-shadow:0 10px 30px var(--gold-soft)">' + ic(SP.el.paused ? 'play' : 'pause', 30) + '</button>' +
-      '<button class="iconbtn ghostbtn" id="npNext" aria-label="Suivant">' + ic('next', 26) + '</button>' +
-      '<button class="iconbtn ghostbtn" id="npFwd" aria-label="Avancer de 10 s"><span class="skip">+10</span></button></div>' +
-      '<div class="np-tools">' +
-      '<button id="npSleep" class="' + (SLEEP.end || SLEEP.track ? 'on' : '') + '">' + ic('moon', 18) + '<span data-sleep-lbl>' + (sleepLabel() || 'Minuteur') + '</span></button>' +
-      '<button id="npRate" class="' + (rate !== 1 ? 'on' : '') + '">' + ic('gauge', 18) + '<span>' + String(rate).replace('.', ',') + '×</span></button>' +
-      '<button id="npRep" class="' + (SP.repeat !== 'off' ? 'on' : '') + '">' + ic('review', 18) + '<span>' + rep + '</span></button>' +
-      '<a href="#/read/' + t.s + '/1">' + ic('book', 18) + '<span>Texte</span></a></div>';
-    if (SP.q.length > 1) {
-      h += '<h2>À suivre</h2><div class="col" style="gap:6px">' + SP.q.map(function (x, i) {
-        return '<button class="card row qrow' + (i === SP.idx ? ' active' : '') + '" data-qi="' + i + '" style="padding:8px 12px;text-align:left;width:100%"><span class="tnum">' + (i + 1) + '</span><span style="flex:1;min-width:0"><b style="font-size:14px">' + esc(Q.surahName(x.s)) + '</b><span class="muted xs" style="display:block">' + esc(x.rn) + '</span></span>' + (i === SP.idx ? ic('pause', 14, 'var(--gold)') : '') + '</button>';
-      }).join('') + '</div>';
-    }
-    h += '</div>';
+    var t = SP.q[SP.idx], rep = { off: 'Répéter', all: 'Tout', one: 'Une' }[SP.repeat], rate = S().rate || 1;
+    var nx = SP.q[SP.idx + 1] || (SP.repeat === 'all' && SP.q.length > 1 ? SP.q[0] : null), pv = SP.q[SP.idx - 1];
+    var h = '<div class="player" id="player"><img class="pl-bg" id="plBg" alt="" src="icon-512.png"><div class="pl-shade"></div>' +
+      '<div class="pl-in">' +
+      '<div class="pl-top"><button class="pl-ib" id="npClose" aria-label="Réduire le lecteur">' + ic('chev', 28) + '</button>' +
+      '<div class="pl-ctx"><span>En lecture</span><b>' + esc(SP.title || t.rn) + '</b></div>' +
+      '<button class="pl-ib" id="npAdd" aria-label="Ajouter à une playlist">' + ic('plus', 22) + '</button></div>' +
+      '<div class="pl-stage" id="plStage"><div class="pl-art" id="plArt"><img id="npArt" alt="" src="icon-512.png"></div>' +
+      '<div class="pl-peek l">' + (pv ? '‹ ' + esc(Q.surahName(pv.s)) : '') + '</div><div class="pl-peek r">' + (nx ? esc(Q.surahName(nx.s)) + ' ›' : '') + '</div></div>' +
+      '<div class="pl-meta"><div style="min-width:0;flex:1"><div class="pl-title" id="npTitle" data-k="' + SP.idx + '">' + esc(Q.surahName(t.s)) + '</div>' +
+      '<div class="pl-sub">' + esc(t.rn) + ' · ' + Q.surahLen(t.s) + ' versets</div></div><div class="pl-ar">' + esc(Q.surahAr(t.s)) + '</div></div>' +
+      '<div class="pl-seek"><input type="range" id="npSeek" class="seek" min="0" max="0" value="0" aria-label="Position">' +
+      '<div class="row between"><span id="npCur">0:00</span><span id="npDur">--:--</span></div></div>' +
+      '<div class="pl-ctrl">' +
+      '<button class="pl-ib" id="npBack" aria-label="Reculer de 10 secondes"><span class="skip">−10</span></button>' +
+      '<button class="pl-ib big" id="npPrev" aria-label="Sourate précédente">' + ic('back', 30) + '</button>' +
+      '<button class="pl-play" id="npPlay" aria-label="Lecture / pause">' + ic(SP.el.paused ? 'play' : 'pause', 32) + '</button>' +
+      '<button class="pl-ib big" id="npNext" aria-label="Sourate suivante">' + ic('next', 30) + '</button>' +
+      '<button class="pl-ib" id="npFwd" aria-label="Avancer de 10 secondes"><span class="skip">+10</span></button></div>' +
+      '<div class="pl-tools">' +
+      '<button id="npSleep" class="' + (SLEEP.end || SLEEP.track ? 'on' : '') + '">' + ic('moon', 20) + '<span data-sleep-lbl>' + (sleepLabel() || 'Veille') + '</span></button>' +
+      '<button id="npRate" class="' + (rate !== 1 ? 'on' : '') + '">' + ic('gauge', 20) + '<span>' + String(rate).replace('.', ',') + '×</span></button>' +
+      '<button id="npRep" class="' + (SP.repeat !== 'off' ? 'on' : '') + '">' + ic('review', 20) + '<span>' + rep + '</span></button>' +
+      '<button id="npText">' + ic('book', 20) + '<span>Texte</span></button>' +
+      (SP.q.length > 1 ? '<button id="npQueue">' + ic('list', 20) + '<span>' + (SP.idx + 1) + '/' + SP.q.length + '</span></button>' : '') + '</div>' +
+      (localStorage.getItem('hifz:swipeTip') ? '' : '<div class="pl-tip">Glisse l\'image vers la droite → sourate suivante, vers la gauche ← précédente, vers le bas pour réduire.</div>') +
+      '</div></div>';
     mount(h, null);
+    document.body.classList.add('np-open');
     renderMini(); spTick();
-    makeArt(t.s, Q.surahName(t.s), trackRec(t)).then(function (u) { var im = document.getElementById('npArt'); if (im) im.src = u; }).catch(function () {});
+    makeArt(t.s, Q.surahName(t.s), trackRec(t)).then(function (u) {
+      var im = document.getElementById('npArt'), bg = document.getElementById('plBg'); if (im) im.src = u; if (bg) bg.src = u;
+    }).catch(function () {});
     var sk = document.getElementById('npSeek');
     sk.addEventListener('input', function () { sk.dataset.drag = '1'; document.getElementById('npCur').textContent = fmtT(+sk.value); spSeekFill(); });
     sk.addEventListener('change', function () { delete sk.dataset.drag; SP.el.currentTime = +sk.value; });
+    var close = function () { history.length > 1 ? history.back() : (location.hash = '#/listen'); };
+    bind('#npClose', 'click', close);
     bind('#npPlay', 'click', spToggle);
     bind('#npPrev', 'click', function () { spNext(-1); });
     bind('#npNext', 'click', function () { spNext(1); });
     bind('#npBack', 'click', function () { SP.el.currentTime = Math.max(0, SP.el.currentTime - 10); });
     bind('#npFwd', 'click', function () { SP.el.currentTime = Math.min(SP.el.duration || 0, SP.el.currentTime + 10); });
-    bind('#npRep', 'click', function () { SP.repeat = { off: 'all', all: 'one', one: 'off' }[SP.repeat]; viewNow(); });
+    bind('#npRep', 'click', function () { SP.repeat = { off: 'all', all: 'one', one: 'off' }[SP.repeat]; viewNow(); toast({ off: 'Répétition coupée', all: 'Répéter toute la liste', one: 'Répéter cette sourate' }[SP.repeat]); });
     bind('#npRate', 'click', function () {
       var rates = [0.75, 1, 1.25, 1.5], r = rates[(rates.indexOf(S().rate || 1) + 1) % rates.length];
       S().rate = r; Store.save(); SP.el.playbackRate = SP.el.defaultPlaybackRate = r; P.els.forEach(function (e) { e.playbackRate = e.defaultPlaybackRate = r; }); viewNow();
     });
     bind('#npSleep', 'click', sleepSheet);
+    bind('#npText', 'click', function () { location.hash = '#/read/' + t.s + '/1'; });
     bind('#npAdd', 'click', function () { pickPlaylist(SP.q[SP.idx]); });
-    bind('[data-qi]', 'click', function (el) { spSavePos(); SP.idx = +el.dataset.qi; spLoad(true); viewNow(); });
+    bind('#npQueue', 'click', queueSheet);
+    // gestes : droite = suivante, gauche = précédente, bas = réduire
+    var stage = document.getElementById('plStage'), art = document.getElementById('plArt'), x0 = null, y0 = 0, dx = 0, dy = 0, axis = null;
+    var reset = function () { art.style.transition = 'transform .25s ease, opacity .25s'; art.style.transform = ''; art.style.opacity = ''; };
+    stage.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = dy = 0; axis = null; art.style.transition = 'none'; }, { passive: true });
+    stage.addEventListener('touchmove', function (e) {
+      if (x0 === null) return; dx = e.touches[0].clientX - x0; dy = e.touches[0].clientY - y0;
+      if (!axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (axis === 'x') { art.style.transform = 'translateX(' + dx + 'px) rotate(' + dx / 40 + 'deg)'; art.style.opacity = 1 - Math.min(.5, Math.abs(dx) / 600); }
+      else if (axis === 'y' && dy > 0) art.style.transform = 'translateY(' + dy * .6 + 'px) scale(' + (1 - Math.min(.15, dy / 2000)) + ')';
+    }, { passive: true });
+    stage.addEventListener('touchend', function () {
+      if (x0 === null) return; x0 = null;
+      try { localStorage.setItem('hifz:swipeTip', '1'); } catch (e) {}
+      if (axis === 'x' && Math.abs(dx) > 70) {
+        var d = dx > 0 ? 1 : -1;
+        if ((d > 0 && !nx) || (d < 0 && !pv && SP.el.currentTime <= 5)) { reset(); toast(d > 0 ? 'C\'est la dernière sourate de la liste' : 'C\'est la première sourate'); return; }
+        art.style.transition = 'transform .2s ease-in, opacity .2s'; art.style.transform = 'translateX(' + (d * 120) + '%) rotate(' + d * 8 + 'deg)'; art.style.opacity = 0;
+        if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) {}
+        setTimeout(function () { spNext(d); if (A.view === 'now') viewNow(); }, 180);
+      } else if (axis === 'y' && dy > 110) close();
+      else reset();
+    });
+  }
+  function queueSheet() {
+    var ov = document.createElement('div'); ov.className = 'sheet-ov';
+    ov.innerHTML = '<div class="sheet col" style="gap:8px;max-height:75vh;overflow:auto"><div class="row between"><b>À suivre</b><button class="iconbtn sm" data-x aria-label="Fermer">' + ic('x', 16) + '</button></div>' +
+      SP.q.map(function (x, i) {
+        return '<button class="card row qrow' + (i === SP.idx ? ' active' : '') + '" data-qi="' + i + '" style="padding:8px 12px;text-align:left;width:100%"><span class="tnum">' + (i + 1) + '</span><span style="flex:1;min-width:0"><b style="font-size:14px">' + esc(Q.surahName(x.s)) + '</b><span class="muted xs" style="display:block">' + esc(x.rn) + '</span></span>' + (i === SP.idx ? ic('pause', 14, 'var(--gold)') : '') + '</button>';
+      }).join('') + '</div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', safe('À suivre', function (e) {
+      if (e.target === ov || e.target.closest('[data-x]')) { ov.remove(); return; }
+      var b = e.target.closest('[data-qi]'); if (!b) return;
+      ov.remove(); spSavePos(); SP.idx = +b.dataset.qi; spLoad(true); viewNow();
+    }));
+    var act = ov.querySelector('.qrow.active'); if (act) act.scrollIntoView({ block: 'center' });
   }
   function spSeekFill() {
     var sk = document.getElementById('npSeek'); if (!sk) return;
@@ -1484,23 +1556,24 @@
       '<label class="check" style="margin-left:auto"><input type="checkbox" id="tTest"' + (A.testMode ? ' checked' : '') + '>Mode test</label></div>' +
       displayPanel() +
 
-      '<div class="card col" style="gap:10px"><div class="row between"><h2>Répéter</h2><button class="btn sm ghost" id="playAll" data-label="Écouter tout" data-tag="all:' + s + '"></button></div>' +
+      '<div class="card col" style="gap:10px"><div class="row between"><h2>Apprendre une portion</h2><button class="btn sm ghost" id="playAll" data-label="Écouter tout" data-tag="all:' + s + '"></button></div>' +
       '<div class="row wrap" style="gap:8px"><span class="small muted">Versets</span><input class="mini" type="number" id="pFrom" min="1" max="' + len + '" value="' + pf + '">' +
       '<span class="small muted">à</span><input class="mini" type="number" id="pTo" min="1" max="' + len + '" value="' + pt + '"></div>' +
-      '<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">' +
+      '<details class="fold"><summary>Réglages <span class="muted xs" id="repSum">(chaque verset ×' + S().repEach + ', portion ×' + S().repAll + ')</span></summary>' +
+      '<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px">' +
       '<label class="field">Chaque verset<select id="pEach">' + opts([1, 2, 3, 5, 7, 10, 20], S().repEach, function (n) { return '×' + n; }) + '</select></label>' +
       '<label class="field">La portion<select id="pAll">' + opts([1, 2, 3, 5, 10, 20], S().repAll, function (n) { return '×' + n; }) + '</select></label>' +
       '<label class="field">Pause<select id="pPause">' + opts([0, 1, 2, 3, 5], S().repPause, function (n) { return n + ' s'; }) + '</select></label></div>' +
-      '<button class="btn" id="pGo" data-tag="rep:' + s + '"></button><div class="muted small" id="repStatus" aria-live="polite"></div>' +
-      '<div class="muted xs">Ex. : versets 1 à 5, chaque verset ×3, la portion ×2 → 1,1,1,2,2,2…5,5,5 puis on recommence. Le bouton ' + '↻' + ' d\'un verset répète juste celui-là.</div></div>' +
+      '<div class="muted xs" style="margin-top:6px">Ex. : versets 1 à 5, chaque verset ×3, la portion ×2 → 1,1,1,2,2,2…5,5,5 puis on recommence. Le bouton ↻ d\'un verset répète juste celui-là.</div></details>' +
+      '<button class="btn" id="pGo" data-tag="rep:' + s + '"></button><div class="muted small" id="repStatus" aria-live="polite"></div></div>' +
 
-      '<div class="card col" style="gap:10px"><div class="row between"><h2>Mes versets</h2><div class="muted small" id="ssum"></div></div>' +
+      '<details class="card fold col" style="gap:10px"><summary><b>Marquer mes versets</b> <span class="muted small" id="ssum"></span></summary>' +
       '<div class="seg" id="brush">' + [[2, 'Mémorisé'], [1, 'En cours'], [0, 'Effacer']].map(function (b) { return '<button data-b="' + b[0] + '" class="' + (A.brush === b[0] ? 'on' : '') + '">' + b[1] + '</button>'; }).join('') + '</div>' +
       '<div class="grid" id="chips" style="grid-template-columns:repeat(9,minmax(0,1fr));gap:5px"></div>' +
       '<div class="row wrap" style="gap:8px"><span class="small muted">Plage du</span><input class="mini" type="number" id="rFrom" min="1" max="' + len + '" value="1">' +
       '<span class="small muted">au</span><input class="mini" type="number" id="rTo" min="1" max="' + len + '" value="' + len + '">' +
       '<button class="btn sm ghost" id="rApply">Appliquer</button></div>' +
-      '<div class="muted xs">Choisis un état puis touche des numéros, ou applique-le à une plage.</div></div>' +
+      '<div class="muted xs">Choisis un état puis touche des numéros, ou applique-le à une plage. Tu peux aussi toucher le numéro d\'un verset dans le texte.</div></details>' +
       '<div id="verses" class="col"><div class="empty">Chargement du texte…</div></div></div>';
     mount(h, 'learn');
     updatePlayBtn();
@@ -2021,7 +2094,7 @@
           '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       } else if (cat === 'about') {
         h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
-          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 15 (menu admin)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 16 (lecteur plein écran, thèmes, simplification)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
           '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
           '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
           (Store.mode === 'firebase' && !A.isAdmin ? '<a href="#/admin" class="muted xs" style="text-align:center">Accès administrateur</a>' : '');
@@ -2120,21 +2193,16 @@
 
   // ---------- tuto ----------
   var TOUR = [
-    ['logo', 'Bienvenue sur Hifz', 'Mémoriser, réviser, lire et écouter le Coran, au même endroit. Voici le tour de l\'appli en 1 minute.'],
-    ['home', 'Accueil', 'Ton tableau de bord : le pourcentage du Coran que tu connais, ce que tu as à faire aujourd\'hui (nouveaux versets et révision) et ta série de jours.'],
-    ['learn', 'Apprendre › Sourates', 'La carte des juz, hizb et sourates. Ouvre une sourate pour marquer tes versets (mémorisé / en cours), les écouter et répéter une portion autant de fois que tu veux.'],
-    ['goal', 'Apprendre › Programme', 'Fixe un objectif (des juz, des sourates, une date) : l\'appli calcule tes versets du jour et se réadapte toute seule si tu rates un jour.'],
-    ['review', 'Apprendre › Révision', 'Chaque jour, les pages à réviser au bon moment. Récite de mémoire puis note-toi : Fluide, Hésitations ou À revoir. Signale tes points faibles avec le drapeau.'],
-    ['read', 'Lire', 'La lecture libre : l\'appli retient où tu t\'es arrêté, compte combien de fois tu as lu chaque verset et suit ta khatma.'],
-    ['listen', 'Écouter', 'Les sourates complètes avec 244 récitateurs, des playlists et le hors-ligne. Le mini-lecteur reste en bas pendant que tu navigues.'],
-    ['user', 'Profil', 'Tes réglages rangés par catégories : thème, ta lecture (Hafs, Warsh…), ton récitateur, tes données. Tu peux revoir ce tuto dans Profil › Aide.']
+    ['logo', 'Bienvenue sur Hifz', 'Mémoriser, réviser, lire et écouter le Coran, au même endroit. 3 écrans et c\'est parti.'],
+    ['learn', 'Les 4 onglets', '<b>Apprendre</b> : ce que tu connais, ton programme et tes révisions.<br><b>Lire</b> : le Coran, page par page ou verset par verset.<br><b>Écouter</b> : les sourates complètes, comme une appli de musique.<br><b>Profil</b> : tes réglages.'],
+    ['check', 'Première étape', 'On commence par indiquer les sourates que tu connais déjà : un toucher sur « Je connais » et c\'est noté. Ensuite, fixe ton objectif dans Apprendre › Programme.']
   ];
   function viewTour() {
     var i = A.tourI || 0, sl = TOUR[i], last = i === TOUR.length - 1;
     var art = sl[0] === 'logo' ? '<img src="icon.svg" alt="" width="96" height="96" style="border-radius:24px">' : '<div class="tour-ic">' + ic(sl[0], 46, 'var(--gold)') + '</div>';
     var h = '<div class="page tour"><div class="row between"><div class="obdots">' + TOUR.map(function (x, k) { return '<i class="' + (k <= i ? 'on' : '') + '"></i>'; }).join('') + '</div>' +
       '<button class="btn sm ghost" id="tSkip">Passer</button></div>' +
-      '<div class="col tour-body">' + art + '<h1>' + sl[1] + '</h1><p class="muted" style="line-height:1.65;margin:0;font-size:15px">' + sl[2] + '</p></div>' +
+      '<div class="col tour-body">' + art + '<h1>' + sl[1] + '</h1><p class="muted" style="line-height:1.75;margin:0;font-size:15px;text-align:left">' + sl[2] + '</p></div>' +
       '<div class="row">' + (i ? '<button class="btn ghost" id="tPrev" style="flex:1">Précédent</button>' : '') + '<button class="btn" id="tNext" style="flex:2">' + (last ? 'C\'est parti' : 'Suivant') + '</button></div></div>';
     mount(h, null);
     var end = function () { var st0 = Q.stats(A.arr); A.tourI = 0; D().profile.tour = true; Store.saveSoon(); if (!st0.mem && !st0.cours) { A.mapMode = 'quick'; location.hash = '#/map'; } else location.hash = '#/home'; route(); };
@@ -2144,7 +2212,7 @@
   }
 
   // ---------- questionnaire de première connexion ----------
-  var OB_STEPS = ['name', 'madhhab', 'riwaya', 'arabic', 'goal', 'reciter'];
+  var OB_STEPS = ['theme', 'name', 'madhhab', 'riwaya', 'goal'];
   function obRiw(o) { return o.riwaya === 'warsh' || o.riwaya === 'qalun' ? o.riwaya : 'hafs'; }
   function viewWelcome() {
     var d = D();
@@ -2154,10 +2222,14 @@
       return '<button class="obc' + (o[key] === val ? ' on' : '') + '" data-k="' + key + '" data-v="' + esc(val) + '"><b>' + title + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</button>';
     };
     var body = '';
-    if (step === 'name') {
-      body = '<div class="ar-name" style="font-size:30px;text-align:center">السلام عليكم</div><h1 style="text-align:center">Bienvenue sur Hifz</h1>' +
-        '<p class="muted" style="text-align:center;line-height:1.6;margin:0">Quelques questions pour régler l\'appli selon ta pratique. Tu pourras tout changer plus tard dans Profil.</p>' +
-        '<label class="field">Ton prénom (facultatif)<input type="text" id="obName" value="' + esc(o.name) + '" autocomplete="given-name"></label>';
+    if (step === 'theme') {
+      body = '<div class="ar-name" style="font-size:30px;text-align:center">السلام عليكم</div><h1 style="text-align:center">Bienvenue ! Choisis ton thème</h1>' +
+        '<p class="muted small" style="text-align:center;margin:0">Touche un aperçu pour l\'essayer.</p>' + themeGrid(S().theme || 'nuit');
+    } else if (step === 'name') {
+      body = '<h1>Comment tu t\'appelles ?</h1>' +
+        '<p class="muted" style="line-height:1.6;margin:0">3 petites questions et c\'est parti. Tout se change plus tard dans Profil.</p>' +
+        '<label class="field">Ton prénom (facultatif)<input type="text" id="obName" value="' + esc(o.name) + '" autocomplete="given-name"></label>' +
+        '<label class="check"><input type="checkbox" id="obNoAr"' + (o.arabic === 'none' ? ' checked' : '') + '>Je ne lis pas encore l\'arabe (afficher la phonétique)</label>';
     } else if (step === 'madhhab') {
       body = '<h1>Quelle école juridique suis-tu ?</h1><p class="muted small" style="margin:0">Le madhhab. Ça sert à adapter les conseils et les réglages par défaut.</p>' +
         ch('madhhab', 'maliki', 'Malikite', 'Maghreb, Afrique de l\'Ouest…') + ch('madhhab', 'hanafi', 'Hanafite', 'Turquie, sous-continent indien…') +
@@ -2186,14 +2258,16 @@
         ' Pour l\'écoute de sourates complètes, tu auras 244 récitateurs (dont Idris Abkar).</p>' +
         list.map(function (x) { return ch('reciter', x.id, esc(x.name), ''); }).join('');
     }
-    var canNext = step === 'name' || !!o[step];
+    var canNext = step === 'name' || step === 'theme' || !!o[step];
     var h = '<div class="page" style="padding-top:28px">' +
       '<div class="row between"><div class="obdots">' + OB_STEPS.map(function (x, i) { return '<i class="' + (i <= o.i ? 'on' : '') + '"></i>'; }).join('') + '</div>' +
       '<button class="btn sm ghost" id="obSkip">Passer</button></div>' + body +
       '<div class="row" style="margin-top:8px">' + (o.i ? '<button class="btn ghost" id="obBack" style="flex:1">Retour</button>' : '') +
       '<button class="btn" id="obNext" style="flex:2"' + (canNext ? '' : ' disabled') + '>' + (last ? 'C\'est parti' : 'Continuer') + '</button></div></div>';
     mount(h, null);
-    bind('.obc', 'click', function (el) { o[el.dataset.k] = el.dataset.v; viewWelcome(); });
+    bind('.obc', 'click', function (el) { o[el.dataset.k] = el.dataset.v; if (!last) o.i++; viewWelcome(); });
+    bind('[data-thp]', 'click', function (el) { S().theme = el.dataset.thp; applyTheme(el.dataset.thp); viewWelcome(); });
+    bind('#obNoAr', 'change', function (el) { o.arabic = el.checked ? 'none' : ''; });
     bind('#obName', 'input', function (el) { o.name = el.value; });
     bind('#obBack', 'click', function () { o.i--; viewWelcome(); });
     bind('#obNext', 'click', function () { if (last) obFinish(o); else { o.i++; viewWelcome(); } });
@@ -2202,7 +2276,7 @@
   function obFinish(o) {
     var d = D(), s = S(), riw = obRiw(o);
     if (o.name && o.name.trim()) d.profile.name = o.name.trim().slice(0, 30);
-    d.profile.madhhab = o.madhhab || 'unknown'; d.profile.goal = o.goal || '';
+    d.profile.madhhab = o.madhhab || 'unknown'; d.profile.goal = o.goal || ''; d.profile.themeOk = true;
     s.riwaya = riw; s.arabic = o.arabic || '';
     s.translit = riw === 'hafs' && o.arabic === 'none';
     s.trans = true;
@@ -2521,6 +2595,7 @@
     }
     if (!D().onboarded || v === 'welcome') { A.view = 'welcome'; try { viewWelcome(); } catch (e) { showError('Questionnaire', e); } return; }
     applyTheme(S().theme);
+    if (!D().profile.themeOk && v !== 'install' && v !== 'tour' && v !== 'privacy') { A.view = 'themepick'; viewThemePick(); return; }
     if (!isStandalone() && !localStorage.getItem('hifz:installSeen') && v !== 'install' && v !== 'tour') { A.view = 'install1'; viewInstall(true); return; }
     if (!D().profile.tour && v !== 'tour' && v !== 'install') { A.view = 'tour'; viewTour(); return; }
     if (v !== 'goal') A.draft = null;
