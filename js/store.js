@@ -22,7 +22,7 @@
       progress: {},          // { "68": "222111" } 0 rien · 1 en cours · 2 mémorisé
       goal: null,
       settings: { reciter: 'MaherAlMuaiqly128kbps', translit: false, trans: true, arSize: 28,
-        pct: 'pages', maxReview: 6, order: 'end', trStyle: 'fr', repEach: 3, repAll: 1, repPause: 0, riwaya: 'hafs', arabic: '', theme: 'nuit' },
+        pct: 'pages', maxReview: 6, order: 'end', trStyle: 'fr', repEach: 3, repAll: 1, repPause: 0, riwaya: 'hafs', arabic: '', theme: 'nuit', rate: 1 },
       reviews: {},           // { "<page>": { due, interval, last } }
       learnedAt: {},         // { "<page>": "2026-12-01" } dernière fois qu'un verset de la page a été mémorisé
       log: {},               // { "2026-12-01": { l: versets appris, r: pages révisées, rd: versets lus } }

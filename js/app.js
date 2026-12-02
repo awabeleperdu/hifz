@@ -51,6 +51,8 @@
     share: '<path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
     dots: '<circle cx="12" cy="5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r=".6" fill="currentColor"/>',
+    moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+    gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
   };
   function ic(n, size, color) {
@@ -59,7 +61,8 @@
 
   // ---------- thèmes ----------
   var THEMES = [['nuit', 'Nuit', '#0E1512', '#D9B26F', '#16201B'], ['clair', 'Clair', '#F5F2EA', '#8C5E14', '#FFFFFF'], ['sable', 'Sable', '#F1E7D2', '#8A5A14', '#F8F0DE'],
-    ['bleu', 'Nuit bleue', '#0D1220', '#E2B96F', '#141B2D'], ['noir', 'Noir (OLED)', '#000000', '#D9B26F', '#0B0B0B']];
+    ['bleu', 'Nuit bleue', '#0D1220', '#E2B96F', '#141B2D'], ['noir', 'Noir (OLED)', '#000000', '#D9B26F', '#0B0B0B'],
+    ['rose', 'Rose', '#FBF1F3', '#B4546E', '#FFFFFF'], ['prune', 'Prune', '#1A1018', '#E8A3B8', '#24161F']];
   function applyTheme(th) {
     var x = THEMES.filter(function (y) { return y[0] === th; })[0] || THEMES[0];
     document.documentElement.setAttribute('data-theme', x[0]);
@@ -417,6 +420,7 @@
   P.els.forEach(function (el, i) {
     el.preload = 'auto';
     el.addEventListener('ended', safe('Audio', function () { if (i === P.cur) onEnded(); }));
+    el.addEventListener('timeupdate', function () { if (i === P.cur) sleepCheck(); });
     el.addEventListener('error', function () {
       if (i !== P.cur || !P.playing || !el.getAttribute('src')) return;
       var it = P.plan[P.idx];
@@ -425,6 +429,18 @@
     });
   });
   window.__hifzPlayer = P; // pour le diagnostic
+  var SILENT = 'data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA//NwwAAAAAAAAAAAAEluZm8AAAAPAAAACgAABMsAOzs7Ozs7Ozs7UVFRUVFRUVFRUWdnZ2dnZ2dnZ2d9fX19fX19fX19kpKSkpKSkpKSkqioqKioqKioqKi+vr6+vr6+vr6+1NTU1NTU1NTU1Orq6urq6urq6ur/////////////AAAAAExhdmM2MC4zMQAAAAAAAAAAAAAAACQDBgAAAAAAAATL+A9CeQAAAAAAAAAAAAAAAAD/80DEAAAAA0gAAAAATEFNRTMuMTAwVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsRbAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsSjAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV';
+  function unlockAudio() {
+    var els = P.els.concat(window.__hifzSP ? [window.__hifzSP.el] : []);
+    els.forEach(function (el) {
+      if (el._unlocked || !el.paused || el.getAttribute('src')) return;
+      el.muted = true; el.src = SILENT;
+      var pr = el.play();
+      var done = function () { try { el.pause(); } catch (e) {} el.removeAttribute('src'); el.muted = false; el._unlocked = true; };
+      if (pr && pr.then) pr.then(done, function () { el.muted = false; }); else done();
+    });
+  }
+  ['touchend', 'click', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function once() { unlockAudio(); }, { capture: true, passive: true }); });
   function itemRec(it) { return it.rec || S().reciter; }
   function itemUrl(it) { return Q.audioUrl(itemRec(it), it.s, it.a); }
   // renvoie une URL locale (blob) du verset : depuis le cache hors-ligne si téléchargé, sinon depuis internet
@@ -447,7 +463,10 @@
       return u;
     });
   }
+  // iPhone, ou écran éteint : on garde un seul lecteur (iOS / arrière-plan bloquent le démarrage d'un 2e lecteur)
+  function singleMode() { return isIOS() || document.hidden; }
   function preloadNext() {
+    if (singleMode()) { preloadBlobOnly(); return; }
     var n = P.idx + 1;
     if (n >= P.plan.length) return;
     var myPlan = P.plan, other = P.els[1 - P.cur];
@@ -457,7 +476,15 @@
       other.src = u; other.load(); P.pre.url = u;
     }).catch(function () { /* on réessaiera au moment de jouer */ });
   }
+  // en mode « un seul lecteur », on prépare quand même le fichier suivant en mémoire (démarrage plus rapide)
+  function preloadBlobOnly() {
+    var n = P.idx + 1; if (n >= P.plan.length) return;
+    var myPlan = P.plan;
+    P.pre = { idx: n, url: null, plan: myPlan, blobOnly: true };
+    blobUrlFor(P.plan[n]).then(function (u) { if (P.plan === myPlan && P.pre.idx === n) P.pre.url = u; }).catch(function () {});
+  }
   function startEl(el, it) {
+    el.playbackRate = el.defaultPlaybackRate = S().rate || 1;
     var p = el.play();
     if (p && p.catch) p.catch(function (e) { if (e.name !== 'AbortError') showError('Lecture audio', e); });
     highlight(it); playStatus(it.info || ''); updateMedia(); renderMini();
@@ -467,8 +494,12 @@
     if (!P.playing) return;
     var it = P.plan[P.idx], myPlan = P.plan, myIdx = P.idx;
     P.paused = false;
-    if (P.pre.idx === P.idx && P.pre.url && P.pre.plan === P.plan) { // déjà préchargé dans l'autre lecteur : on bascule
-      P.els[P.cur].pause(); P.cur = 1 - P.cur; P.pre = { idx: -1, url: null };
+    if (P.pre.idx === P.idx && P.pre.url && P.pre.plan === P.plan) {
+      if (P.pre.blobOnly || singleMode()) { // même lecteur, fichier déjà en mémoire
+        var u1 = P.pre.url; P.pre = { idx: -1, url: null };
+        var el1 = P.els[P.cur]; el1.src = u1; startEl(el1, it); return;
+      }
+      P.els[P.cur].pause(); P.cur = 1 - P.cur; P.pre = { idx: -1, url: null }; // déjà chargé dans l'autre lecteur : on bascule
       startEl(P.els[P.cur], it); return;
     }
     P.pre = { idx: -1, url: null };
@@ -603,12 +634,90 @@
     return '<div class="avatar" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size / 2.6) + 'px">' + esc(ini) + '</div>';
   }
 
+  // Minuteur de mise en veille : coupe le son après X minutes (ou à la fin de la sourate), avec un fondu
+  var SLEEP = { end: 0, track: false, fading: false };
+  function sleepLeft() { return SLEEP.end ? Math.max(0, SLEEP.end - Date.now()) : 0; }
+  function sleepLabel() { if (SLEEP.track) return 'fin de sourate'; var l = sleepLeft(); return l ? fmtT(l / 1000) : ''; }
+  function setSleep(min) {
+    SLEEP.end = 0; SLEEP.track = false;
+    if (min === 'track') SLEEP.track = true; else if (min > 0) SLEEP.end = Date.now() + min * 60000;
+    toast(min === 'track' ? 'Arrêt à la fin de la sourate' : min > 0 ? 'Arrêt dans ' + min + ' min' : 'Minuteur désactivé');
+    sleepUi();
+  }
+  function sleepUi() {
+    var lbl = sleepLabel();
+    document.querySelectorAll('[data-sleep-lbl]').forEach(function (el) { el.textContent = lbl ? lbl : 'Minuteur'; });
+    var ms = document.getElementById('miniSleep'); if (ms) ms.textContent = lbl ? '⏾ ' + lbl : '';
+  }
+  function sleepCheck() {
+    if (!SLEEP.end || SLEEP.fading) return;
+    if (Date.now() < SLEEP.end) { sleepUi(); return; }
+    SLEEP.fading = true;
+    var el = SP.active ? SP.el : P.els[P.cur], v0 = el.volume, k = 0;
+    var f = setInterval(function () {
+      k++; try { el.volume = Math.max(0, v0 * (1 - k / 16)); } catch (e) {}
+      if (k >= 16) {
+        clearInterval(f);
+        if (SP.active) SP.el.pause(); else if (P.playing && !P.paused) togglePause();
+        try { el.volume = v0; } catch (e) {}
+        SLEEP.end = 0; SLEEP.fading = false; sleepUi(); toast('Minuteur : lecture mise en pause');
+      }
+    }, 400);
+  }
+  setInterval(sleepCheck, 1000);
+  window.__hifzSleep = SLEEP; // diagnostic
+  function sleepSheet() {
+    var old = document.getElementById('sheet'); if (old) old.remove();
+    var sh = document.createElement('div'); sh.id = 'sheet';
+    sh.innerHTML = '<div class="sheet-in"><div class="row between"><h2>Minuteur de mise en veille</h2><button class="iconbtn sm" data-x="1" aria-label="Fermer">' + ic('x', 15) + '</button></div>' +
+      '<div class="muted small">La lecture se met en pause toute seule, avec un fondu, même écran éteint.</div>' +
+      '<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">' + [5, 10, 15, 20, 30, 45, 60, 90].map(function (m) { return '<button class="btn ghost" data-min="' + m + '">' + m + ' min</button>'; }).join('') +
+      (SP.active ? '<button class="btn ghost" data-min="track">Fin de sourate</button>' : '') + '</div>' +
+      (SLEEP.end || SLEEP.track ? '<button class="btn block" data-min="0" style="background:var(--red);color:var(--on-accent)">Désactiver (' + esc(sleepLabel()) + ')</button>' : '') + '</div>';
+    document.body.appendChild(sh);
+    sh.addEventListener('click', safe('Minuteur', function (e) {
+      if (e.target === sh || e.target.closest('[data-x]')) { sh.remove(); return; }
+      var b = e.target.closest('[data-min]'); if (!b) return;
+      setSleep(b.dataset.min === 'track' ? 'track' : +b.dataset.min); sh.remove();
+    }));
+  }
+
+  // Pochette générée (nom de la sourate en arabe) pour l'écran verrouillé, les notifications et la page « en cours »
+  var ART = {};
+  function makeArt(s, sub) {
+    var cs = getComputedStyle(document.documentElement), v = function (n) { return cs.getPropertyValue(n).trim() || '#000'; };
+    var key = s + '|' + sub + '|' + (document.documentElement.getAttribute('data-theme') || '');
+    if (ART[key]) return Promise.resolve(ART[key]);
+    var fontsReady = document.fonts && document.fonts.load ? Promise.all([document.fonts.load('160px "Amiri"'), document.fonts.load('600 30px Inter')]).catch(function () {}) : Promise.resolve();
+    return fontsReady.then(function () {
+      var c = document.createElement('canvas'); c.width = c.height = 512;
+      var x = c.getContext('2d');
+      var g = x.createRadialGradient(170, 120, 20, 256, 256, 420); g.addColorStop(0, v('--line2')); g.addColorStop(1, v('--bg'));
+      x.fillStyle = g; x.fillRect(0, 0, 512, 512);
+      x.save(); x.translate(256, 230); x.strokeStyle = v('--gold'); x.globalAlpha = 0.18; x.lineWidth = 6;
+      [0, 45].forEach(function (r) { x.save(); x.rotate(r * Math.PI / 180); x.strokeRect(-150, -150, 300, 300); x.restore(); });
+      x.restore(); x.globalAlpha = 1;
+      x.fillStyle = v('--gold'); x.textAlign = 'center'; x.textBaseline = 'middle';
+      var name = Q.surahAr(s), fs = 150; x.font = fs + 'px "Amiri"';
+      while (x.measureText(name).width > 440 && fs > 60) { fs -= 8; x.font = fs + 'px "Amiri"'; }
+      x.direction = 'rtl'; x.fillText(name, 256, 225); x.direction = 'ltr';
+      x.fillStyle = v('--text'); x.font = '600 34px Inter, sans-serif'; x.fillText(Q.surahName(s), 256, 380);
+      x.fillStyle = v('--muted'); x.font = '24px Inter, sans-serif'; x.fillText(sub, 256, 425);
+      var u = c.toDataURL('image/png'); ART[key] = u; return u;
+    });
+  }
+  function mediaArt(s, sub, apply) {
+    var base = [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }];
+    makeArt(s, sub).then(function (u) { apply([{ src: u, sizes: '512x512', type: 'image/png' }].concat(base)); }).catch(function () {});
+    return base;
+  }
+
   // Lecteur de sourates complètes (un fichier par sourate : aucune coupure)
   var SP = { el: new Audio(), q: [], idx: 0, active: false, repeat: 'off', blobUrl: null, seekTo: 0, lastSave: 0, title: '' };
-  SP.el.preload = 'auto';
+  SP.el.preload = 'auto'; window.__hifzSP = SP;
   SP.el.addEventListener('loadedmetadata', function () { if (SP.seekTo) { try { SP.el.currentTime = SP.seekTo; } catch (e) {} SP.seekTo = 0; } spTick(); });
   SP.el.addEventListener('timeupdate', function () {
-    spTick();
+    spTick(); sleepCheck();
     if (SP.active && Date.now() - SP.lastSave > 30000 && SP.el.currentTime > 5) {
       SP.lastSave = Date.now(); LS().pos[trackKey(SP.q[SP.idx])] = Math.floor(SP.el.currentTime); Store.save();
     }
@@ -618,6 +727,7 @@
   SP.el.addEventListener('ended', safe('Lecteur', function () {
     if (!SP.active) return;
     delete LS().pos[trackKey(SP.q[SP.idx])];
+    if (SLEEP.track) { SLEEP.track = false; sleepUi(); SP.el.currentTime = 0; spUi(); toast('Minuteur : fin de la sourate'); return; }
     if (SP.repeat === 'one') { SP.el.currentTime = 0; SP.el.play(); return; }
     if (SP.idx + 1 < SP.q.length) { SP.idx++; spLoad(true); }
     else if (SP.repeat === 'all') { SP.idx = 0; spLoad(true); }
@@ -645,7 +755,7 @@
     SP.seekTo = resume ? (l.pos[trackKey(t)] || 0) : 0;
     if (SP.blobUrl) { URL.revokeObjectURL(SP.blobUrl); SP.blobUrl = null; }
     var go = function (src) {
-      SP.el.src = src;
+      SP.el.src = src; SP.el.playbackRate = SP.el.defaultPlaybackRate = S().rate || 1;
       if (autoplay) { var p = SP.el.play(); if (p && p.catch) p.catch(function (e) { if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') showError('Écoute', e); }); }
       spUi();
     };
@@ -684,11 +794,11 @@
   function spTick() {
     var du = SP.el.duration || 0, ct = SP.el.currentTime || 0;
     var bar = document.getElementById('miniBar'); if (bar) bar.style.width = (du ? ct / du * 100 : 0) + '%';
-    var sk = document.getElementById('npSeek'); if (sk && !sk.dataset.drag) { sk.max = Math.floor(du) || 0; sk.value = Math.floor(ct); }
+    var sk = document.getElementById('npSeek'); if (sk && !sk.dataset.drag) { sk.max = Math.floor(du) || 0; sk.value = Math.floor(ct); spSeekFill(); }
     var a = document.getElementById('npCur'); if (a) a.textContent = fmtT(ct);
     var b = document.getElementById('npDur'); if (b) b.textContent = du ? fmtT(du) : '--:--';
     if (navigator.mediaSession && navigator.mediaSession.setPositionState && du && isFinite(du)) {
-      try { navigator.mediaSession.setPositionState({ duration: du, position: Math.min(ct, du), playbackRate: 1 }); } catch (e) {}
+      try { navigator.mediaSession.setPositionState({ duration: du, position: Math.min(ct, du), playbackRate: SP.el.playbackRate || 1 }); } catch (e) {}
     }
   }
   function spUi() {
@@ -700,8 +810,10 @@
     if (!navigator.mediaSession || !SP.active) return;
     var t = SP.q[SP.idx];
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: Q.surahName(t.s) + ' · ' + Q.surahAr(t.s), artist: t.rn, album: SP.title || 'Hifz',
-        artwork: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' }] });
+      var meta = { title: Q.surahName(t.s) + ' · ' + Q.surahAr(t.s), artist: t.rn, album: SP.title || 'Hifz' };
+      var k0 = trackKey(t);
+      meta.artwork = mediaArt(t.s, t.rn, function (aw) { if (SP.active && trackKey(SP.q[SP.idx]) === k0) { meta.artwork = aw; try { navigator.mediaSession.metadata = new MediaMetadata(meta); } catch (e) {} } });
+      navigator.mediaSession.metadata = new MediaMetadata(meta);
       navigator.mediaSession.playbackState = SP.el.paused ? 'paused' : 'playing';
     } catch (e) {}
   }
@@ -711,6 +823,7 @@
   mini.addEventListener('click', safe('Lecteur', function (e) {
     var b = e.target.closest('[data-m]'); if (!b) return;
     var m = b.dataset.m;
+    if (m === 'sleep') { sleepSheet(); return; }
     if (SP.active) {
       if (m === 'pp') spToggle(); else if (m === 'prev') spNext(-1); else if (m === 'next') spNext(1); else if (m === 'stop') spStop();
       else if (m === 'open') location.hash = '#/listen/now';
@@ -727,7 +840,8 @@
     if (sp) { var t = SP.q[SP.idx]; title = Q.surahName(t.s); sub = t.rn + (SP.q.length > 1 ? ' · ' + (SP.idx + 1) + '/' + SP.q.length : ''); paused = SP.el.paused; }
     else { var it = P.plan[P.idx]; title = Q.surahName(it.s) + ' · verset ' + it.a; sub = reciterName(itemRec(it)) + (P.plan.length > 1 ? ' · ' + (P.idx + 1) + '/' + P.plan.length : ''); paused = P.paused; }
     mini.innerHTML = '<div class="in">' + (sp ? '<div class="mbar"><i id="miniBar"></i></div>' : '') +
-      '<button class="mtitle" data-m="open" aria-label="Ouvrir"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></button>' +
+      '<button class="mtitle" data-m="open" aria-label="Ouvrir"><b>' + esc(title) + '</b><span>' + esc(sub) + ' <em id="miniSleep" class="msleep">' + (sleepLabel() ? '⏾ ' + esc(sleepLabel()) : '') + '</em></span></button>' +
+      '<button class="iconbtn sm" data-m="sleep" aria-label="Minuteur de mise en veille">' + ic('moon', 15) + '</button>' +
       '<button class="iconbtn sm" data-m="prev" aria-label="Précédent">' + ic('back', 16) + '</button>' +
       '<button class="iconbtn" data-m="pp" aria-label="' + (paused ? 'Lecture' : 'Pause') + '" style="background:var(--gold);color:var(--gold-ink);border:0">' + ic(paused ? 'play' : 'pause', 18) + '</button>' +
       '<button class="iconbtn sm" data-m="next" aria-label="Suivant">' + ic('next', 16) + '</button>' +
@@ -738,8 +852,9 @@
     if (!navigator.mediaSession || !P.playing) return;
     var it = P.plan[P.idx];
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: Q.surahName(it.s) + ' · verset ' + it.a, artist: reciterName(itemRec(it)),
-        album: P.title || 'Hifz', artwork: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' }] });
+      var meta2 = { title: Q.surahName(it.s) + ' · verset ' + it.a, artist: reciterName(itemRec(it)), album: P.title || 'Hifz' };
+      meta2.artwork = mediaArt(it.s, 'Verset ' + it.a, function (aw) { if (P.playing && P.plan[P.idx] === it) { meta2.artwork = aw; try { navigator.mediaSession.metadata = new MediaMetadata(meta2); } catch (e) {} } });
+      navigator.mediaSession.metadata = new MediaMetadata(meta2);
       navigator.mediaSession.playbackState = P.paused ? 'paused' : 'playing';
     } catch (e) {}
   }
@@ -994,31 +1109,38 @@
       mount('<div class="page"><div class="row"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('back', 20) + '</a></div><div class="empty">Rien en cours de lecture.<br><a href="#/listen">Choisir une sourate</a></div></div>', 'listen');
       return;
     }
-    var t = SP.q[SP.idx], rep = { off: 'Répéter : non', all: 'Répéter : tout', one: 'Répéter : cette sourate' }[SP.repeat];
-    var h = '<div class="page now"><div class="row between"><a href="#/listen" class="iconbtn" aria-label="Retour">' + ic('down', 20) + '</a><span class="muted small">' + esc(SP.title || 'En cours') + '</span><span style="width:44px"></span></div>' +
-      '<div class="now-art"><div class="ar-name" style="font-size:46px;line-height:1.3">' + esc(Q.surahAr(t.s)) + '</div><div class="muted small">Sourate ' + t.s + ' · ' + Q.surahLen(t.s) + ' versets</div></div>' +
-      '<div><div id="npTitle" data-k="' + SP.idx + '" style="font-size:22px;font-weight:700">' + esc(Q.surahName(t.s)) + '</div><div class="muted">' + esc(t.rn) + '</div></div>' +
-      '<div class="col" style="gap:4px"><input type="range" id="npSeek" min="0" max="0" value="0" aria-label="Position">' +
+    var t = SP.q[SP.idx], rep = { off: 'Répéter', all: 'Répéter tout', one: 'Répéter 1' }[SP.repeat];
+    var rate = S().rate || 1;
+    var h = '<div class="page now"><div class="row between"><a href="#/listen" class="iconbtn" aria-label="Réduire">' + ic('down', 20) + '</a>' +
+      '<div style="text-align:center;min-width:0"><div class="muted xs" style="text-transform:uppercase;letter-spacing:.08em">En lecture</div><div class="small" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(SP.title || t.rn) + '</div></div>' +
+      '<button class="iconbtn" id="npAdd" aria-label="Ajouter à une playlist">' + ic('plus', 20) + '</button></div>' +
+      '<div class="now-art"><img id="npArt" alt="" src="icon-512.png"></div>' +
+      '<div class="row between" style="align-items:flex-end"><div style="min-width:0"><div id="npTitle" data-k="' + SP.idx + '" style="font-size:24px;font-weight:700">' + esc(Q.surahName(t.s)) + '</div>' +
+      '<div class="muted">' + esc(t.rn) + ' · ' + Q.surahLen(t.s) + ' versets</div></div><div class="ar-name" style="font-size:26px">' + esc(Q.surahAr(t.s)) + '</div></div>' +
+      '<div class="col" style="gap:2px"><input type="range" id="npSeek" class="seek" min="0" max="0" value="0" aria-label="Position">' +
       '<div class="row between muted xs"><span id="npCur">0:00</span><span id="npDur">--:--</span></div></div>' +
       '<div class="row" style="justify-content:space-between;align-items:center">' +
-      '<button class="iconbtn" id="npBack" aria-label="Reculer de 10 s">-10</button>' +
-      '<button class="iconbtn" id="npPrev" aria-label="Précédent">' + ic('back', 22) + '</button>' +
-      '<button class="iconbtn" id="npPlay" aria-label="Lecture / pause" style="width:72px;height:72px;border-radius:50%;background:var(--gold);color:var(--gold-ink);border:0">' + ic(SP.el.paused ? 'play' : 'pause', 28) + '</button>' +
-      '<button class="iconbtn" id="npNext" aria-label="Suivant">' + ic('next', 22) + '</button>' +
-      '<button class="iconbtn" id="npFwd" aria-label="Avancer de 10 s">+10</button></div>' +
-      '<div class="row wrap" style="justify-content:center;gap:8px"><button class="btn sm ghost" id="npRep">' + ic('review', 14) + ' ' + rep + '</button>' +
-      '<button class="btn sm ghost" id="npAdd">' + ic('plus', 14) + ' Playlist</button>' +
-      '<a class="btn sm ghost" href="#/read/' + t.s + '/1">' + ic('book', 14) + ' Texte</a></div>';
+      '<button class="iconbtn ghostbtn" id="npBack" aria-label="Reculer de 10 s"><span class="skip">−10</span></button>' +
+      '<button class="iconbtn ghostbtn" id="npPrev" aria-label="Précédent">' + ic('back', 26) + '</button>' +
+      '<button class="iconbtn" id="npPlay" aria-label="Lecture / pause" style="width:76px;height:76px;border-radius:50%;background:var(--gold);color:var(--gold-ink);border:0;box-shadow:0 10px 30px var(--gold-soft)">' + ic(SP.el.paused ? 'play' : 'pause', 30) + '</button>' +
+      '<button class="iconbtn ghostbtn" id="npNext" aria-label="Suivant">' + ic('next', 26) + '</button>' +
+      '<button class="iconbtn ghostbtn" id="npFwd" aria-label="Avancer de 10 s"><span class="skip">+10</span></button></div>' +
+      '<div class="np-tools">' +
+      '<button id="npSleep" class="' + (SLEEP.end || SLEEP.track ? 'on' : '') + '">' + ic('moon', 18) + '<span data-sleep-lbl>' + (sleepLabel() || 'Minuteur') + '</span></button>' +
+      '<button id="npRate" class="' + (rate !== 1 ? 'on' : '') + '">' + ic('gauge', 18) + '<span>' + String(rate).replace('.', ',') + '×</span></button>' +
+      '<button id="npRep" class="' + (SP.repeat !== 'off' ? 'on' : '') + '">' + ic('review', 18) + '<span>' + rep + '</span></button>' +
+      '<a href="#/read/' + t.s + '/1">' + ic('book', 18) + '<span>Texte</span></a></div>';
     if (SP.q.length > 1) {
-      h += '<h2>File d\'attente</h2><div class="col" style="gap:6px">' + SP.q.map(function (x, i) {
+      h += '<h2>À suivre</h2><div class="col" style="gap:6px">' + SP.q.map(function (x, i) {
         return '<button class="card row qrow' + (i === SP.idx ? ' active' : '') + '" data-qi="' + i + '" style="padding:8px 12px;text-align:left;width:100%"><span class="tnum">' + (i + 1) + '</span><span style="flex:1;min-width:0"><b style="font-size:14px">' + esc(Q.surahName(x.s)) + '</b><span class="muted xs" style="display:block">' + esc(x.rn) + '</span></span>' + (i === SP.idx ? ic('pause', 14, 'var(--gold)') : '') + '</button>';
       }).join('') + '</div>';
     }
     h += '</div>';
     mount(h, null);
     renderMini(); spTick();
+    makeArt(t.s, t.rn).then(function (u) { var im = document.getElementById('npArt'); if (im) im.src = u; }).catch(function () {});
     var sk = document.getElementById('npSeek');
-    sk.addEventListener('input', function () { sk.dataset.drag = '1'; document.getElementById('npCur').textContent = fmtT(+sk.value); });
+    sk.addEventListener('input', function () { sk.dataset.drag = '1'; document.getElementById('npCur').textContent = fmtT(+sk.value); spSeekFill(); });
     sk.addEventListener('change', function () { delete sk.dataset.drag; SP.el.currentTime = +sk.value; });
     bind('#npPlay', 'click', spToggle);
     bind('#npPrev', 'click', function () { spNext(-1); });
@@ -1026,8 +1148,18 @@
     bind('#npBack', 'click', function () { SP.el.currentTime = Math.max(0, SP.el.currentTime - 10); });
     bind('#npFwd', 'click', function () { SP.el.currentTime = Math.min(SP.el.duration || 0, SP.el.currentTime + 10); });
     bind('#npRep', 'click', function () { SP.repeat = { off: 'all', all: 'one', one: 'off' }[SP.repeat]; viewNow(); });
+    bind('#npRate', 'click', function () {
+      var rates = [0.75, 1, 1.25, 1.5], r = rates[(rates.indexOf(S().rate || 1) + 1) % rates.length];
+      S().rate = r; Store.save(); SP.el.playbackRate = SP.el.defaultPlaybackRate = r; P.els.forEach(function (e) { e.playbackRate = e.defaultPlaybackRate = r; }); viewNow();
+    });
+    bind('#npSleep', 'click', sleepSheet);
     bind('#npAdd', 'click', function () { pickPlaylist(SP.q[SP.idx]); });
     bind('[data-qi]', 'click', function (el) { spSavePos(); SP.idx = +el.dataset.qi; spLoad(true); viewNow(); });
+  }
+  function spSeekFill() {
+    var sk = document.getElementById('npSeek'); if (!sk) return;
+    var p = sk.max > 0 ? (sk.value / sk.max * 100) : 0;
+    sk.style.setProperty('--fill', p + '%');
   }
 
   // ---------- téléchargements hors-ligne ----------
@@ -1581,7 +1713,7 @@
           '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       } else if (cat === 'about') {
         h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
-          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 10 (nouvelle structure, thèmes)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 11 (lecteur, minuteur, thèmes Rose/Prune)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
           '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
           '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>';
       }
