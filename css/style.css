@@ -317,3 +317,7 @@ details.card.fold:not([open]){display:block}
 .hint-x{background:var(--gold);color:var(--gold-ink);border:0;border-radius:8px;padding:5px 10px;font-weight:700;font-size:12px;flex:none;align-self:center}
 .gsec{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;margin-top:6px}
 .stepn.sm{width:26px;height:26px;font-size:13px;border-width:2px}
+
+.gstat{font-size:13px;font-weight:700;border-radius:10px;padding:6px 10px;align-self:flex-start}
+.gstat.ok{color:var(--green);background:var(--green-soft)}
+.gstat.late{color:var(--red-t);background:var(--red-soft, rgba(220,80,80,.14))}
