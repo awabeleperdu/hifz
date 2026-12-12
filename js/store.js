@@ -50,15 +50,15 @@
     });
     return s;
   }
-  // Copie de secours sur l'appareil des changements pas encore envoyés (hors-ligne, appli fermée trop tôt…)
-  // -> réappliquée à la prochaine ouverture, puis envoyée. Sans ça, ce qui était fait hors-ligne était perdu à la fermeture.
+  // Copie sur l'appareil de tes données + de ce qui est en ligne (toujours tenue à jour) :
+  // - les changements pas encore envoyés (hors-ligne, appli fermée trop tôt…) sont réappliqués à la prochaine ouverture, puis envoyés ;
+  // - sans internet, l'appli s'ouvre avec cette copie si Firebase n'a rien en mémoire.
   function pendKey() { return Store.user && Store.user.uid ? 'hifz:pend:' + Store.user.uid : null; }
   function backupNow() {
     clearTimeout(backupTimer); backupTimer = null;
     var k = pendKey(); if (!useFirebase || !k || !Store.data || !Store.saved) return;
     try {
-      if (!writing && !Store.dirty()) { localStorage.removeItem(k); return; }
-      localStorage.setItem(k, JSON.stringify({ d: Store.data, s: writing && inflightBefore ? inflightBefore : Store.saved, at: Date.now() }));
+      localStorage.setItem(k, JSON.stringify({ d: Store.data, s: writing && inflightBefore ? inflightBefore : Store.saved, ex: exists, at: Date.now() }));
     } catch (e) { /* stockage plein : la sauvegarde en ligne reste la référence */ }
   }
   function backupSoon() { if (!backupTimer) backupTimer = setTimeout(backupNow, 1500); }
@@ -120,13 +120,17 @@
         db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
       } catch (e) { showError('Initialisation Firebase (vérifie js/firebase-config.js)', e); cb(null); return; }
 
-      auth.getRedirectResult().catch(function (e) { showError('Connexion Google', e); });
+      auth.getRedirectResult().catch(function (e) { if (e.code !== 'auth/network-request-failed') showError('Connexion Google', e); });
       auth.onAuthStateChanged(function (u) {
         if (unsub) { unsub(); unsub = null; }
         if (!u) { Store.user = null; Store.data = null; Store.saved = null; cb(null); return; }
         Store.user = u;
         var ref = db.collection('users').doc(u.uid);
+        Store.offlineWait = false;
         ref.get().then(function (snap) {
+          // hors-ligne, Firebase peut répondre « pas de document » juste parce qu'il ne l'a pas en mémoire :
+          // surtout ne pas repartir d'un compte vide (il écraserait ta progression en ligne au retour du réseau)
+          if (!snap.exists && snap.metadata && snap.metadata.fromCache) { var off = new Error('pas de connexion'); off.code = 'unavailable'; throw off; }
           exists = snap.exists;
           var raw = snap.exists ? JSON.parse(JSON.stringify(snap.data(), function (k, v) { return k === 't' && v && v.seconds !== undefined ? undefined : v; })) : null;
           if (raw) delete raw.t;
@@ -141,10 +145,25 @@
             else if (pend) localStorage.removeItem(pk);
           } catch (e) { showError('Reprise des changements hors-ligne', e); }
           Store.listen(ref);
+          backupSoon();
           cb(u);
         }).catch(function (e) {
-          showError('Lecture de tes données (connexion ? règles Firestore publiées ?)', e);
-          Store.data = merge(null); Store.saved = {}; cb(u);
+          var offline = navigator.onLine === false || e.code === 'unavailable' || /offline|connexion/i.test(e.message || '');
+          var copy = null;
+          try { copy = JSON.parse(localStorage.getItem('hifz:pend:' + u.uid) || 'null'); } catch (e2) {}
+          if (copy && copy.d && copy.s) {
+            // pas de réseau : on reprend la copie de l'appareil ; seuls les changements faits ensuite seront envoyés
+            exists = copy.ex !== undefined ? copy.ex : Object.keys(copy.s).length > 0;
+            Store.saved = copy.s; Store.data = merge(copy.d);
+            Store.listen(ref); // se met à jour tout seul quand le réseau revient
+            if (!offline) showError('Lecture de tes données en ligne (copie de l\'appareil utilisée)', e);
+            cb(u);
+          } else {
+            // rien sur l'appareil : on n'invente pas un compte vide, on attend le réseau
+            Store.data = null; Store.saved = null; Store.offlineWait = true;
+            if (!offline) showError('Lecture de tes données (connexion ? règles Firestore publiées ?)', e);
+            cb(u);
+          }
         });
       });
     },
@@ -176,6 +195,7 @@
             sv[k] = r;
           }
         });
+        backupSoon();
         if (changed) Store.onRemote();
       }, function (e) { if (e.code !== 'permission-denied' || Store.user) showError('Synchronisation', e); });
     },
@@ -202,7 +222,11 @@
     reset: function (email) { return auth.sendPasswordResetEmail(email); },
     signOut: function () {
       if (!useFirebase) return Promise.resolve();
-      return Store.saveNow(true).then(function () { if (unsub) { unsub(); unsub = null; } return auth.signOut(); });
+      return Store.saveNow(true).then(function () {
+        if (unsub) { unsub(); unsub = null; }
+        if (!Store.dirty()) { try { localStorage.removeItem(pendKey()); } catch (e) {} }
+        return auth.signOut();
+      });
     },
 
     // à appeler après chaque modification : l'envoi est regroupé
@@ -294,7 +318,8 @@
       clearTimeout(saveTimer); saveTimer = null;
       var u = auth.currentUser; if (!u) return Promise.reject(new Error('Pas connecté'));
       if (unsub) { unsub(); unsub = null; }
-      return db.collection('users').doc(u.uid).delete().then(function () { return u.delete(); }).catch(function (e) {
+      clearTimeout(backupTimer); backupTimer = null;
+      return db.collection('users').doc(u.uid).delete().then(function () { try { localStorage.removeItem('hifz:pend:' + u.uid); } catch (e) {} return u.delete(); }).catch(function (e) {
         if (e.code === 'auth/requires-recent-login') {
           // les données en ligne sont effacées : on déconnecte pour qu'elles ne soient pas renvoyées depuis la mémoire
           Store.data = null; Store.saved = null;
@@ -316,6 +341,9 @@
   window.addEventListener('pagehide', flush);
   window.addEventListener('beforeunload', flush);
   document.addEventListener('visibilitychange', function () { if (document.hidden) flush(); });
-  window.addEventListener('online', function () { if (Store.dirty()) Store.saveSoon(); });
+  window.addEventListener('online', function () {
+    if (Store.offlineWait) { location.reload(); return; }
+    if (Store.dirty()) Store.saveSoon();
+  });
   window.Store = Store;
 })();

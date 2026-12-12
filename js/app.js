@@ -311,7 +311,7 @@
     var signup = A.authMode === 'signup';
     mount('<div class="page" style="padding-top:48px;gap:22px">' +
       '<div class="col logo" style="align-items:center;gap:10px">' +
-      '<svg width="68" height="68" viewBox="0 0 72 72" aria-hidden="true"><rect x="10" y="10" width="52" height="52" rx="6" fill="none" style="stroke:var(--gold)" stroke-width="2"/><rect x="10" y="10" width="52" height="52" rx="6" fill="none" style="stroke:var(--gold)" stroke-width="2" transform="rotate(45 36 36)"/><circle cx="36" cy="36" r="9" style="fill:var(--gold)"/></svg>' +
+      '<svg width="76" height="76" viewBox="0 0 72 72" aria-hidden="true"><g transform="translate(0,-3)"><g fill="none" style="stroke:var(--gold)" stroke-width="3" stroke-linecap="round"><path d="M25 47 L47 59"/><path d="M47 47 L25 59"/></g><g style="fill:var(--gold)"><path d="M34.8 23.5 C29 19.5 21.5 18.6 14.5 19.6 L14.5 44 C21.5 43 29 44 34.8 48 Z"/><path d="M37.2 23.5 C43 19.5 50.5 18.6 57.5 19.6 L57.5 44 C50.5 43 43 44 37.2 48 Z"/></g><g stroke="#0E1512" stroke-width="1.5" stroke-linecap="round" opacity=".5"><path d="M19 27 C23 26.4 27 26.8 30.5 28.3"/><path d="M19 32 C23 31.4 27 31.8 30.5 33.3"/><path d="M19 37 C23 36.4 27 36.8 30.5 38.3"/><path d="M53 27 C49 26.4 45 26.8 41.5 28.3"/><path d="M53 32 C49 31.4 45 31.8 41.5 33.3"/><path d="M53 37 C49 36.4 45 36.8 41.5 38.3"/></g></g></svg>' +
       '<div class="ar-name" style="font-size:30px;line-height:1">حفظ</div><h1>Hifz</h1>' +
       '<div class="muted" style="font-size:14px;text-align:center">Suis ta mémorisation du Coran, verset par verset.</div></div>' +
       '<form id="authf" class="col" style="gap:12px">' +
@@ -2685,9 +2685,22 @@
       '<div class="muted"><a href="#/install">Voir comment faire</a> : dans Safari, bouton Partager puis « Sur l\'écran d\'accueil ». Sinon, iOS peut effacer tes téléchargements et ton cache après quelques jours sans visite, et l\'audio en arrière-plan est moins fiable.</div></div>';
   }
 
+  // ---------- hors-ligne sans aucune donnée sur l'appareil ----------
+  function viewOfflineWait() {
+    mount('<div class="page" style="padding-top:64px;gap:18px;align-items:center;text-align:center">' +
+      '<img src="icon.svg" alt="" width="72" height="72" style="border-radius:18px"><h1>Pas de connexion</h1>' +
+      '<div class="muted" style="font-size:15px;max-width:340px">Tes données n\'ont encore jamais été gardées sur cet appareil. Connecte-toi une fois à internet : ensuite, Hifz s\'ouvrira aussi sans réseau.</div>' +
+      '<button class="btn" id="offRetry" type="button">Réessayer</button>' +
+      '<div class="muted small">La page se recharge toute seule dès que le réseau revient.</div></div>');
+    bind('#offRetry', 'click', function () { location.reload(); });
+  }
+  window.addEventListener('offline', function () { if (Store.data) toast('Hors connexion — tes changements seront envoyés au retour du réseau'); });
+  window.addEventListener('online', function () { if (Store.data) toast('Connexion retrouvée ✓'); });
+
   // ---------- routeur ----------
   function route() {
     if ((location.hash || '').indexOf('#/privacy') === 0) { A.view = 'privacy'; viewPrivacy(); return; }
+    if (!Store.data && Store.offlineWait && Store.user) { A.view = 'offline'; viewOfflineWait(); return; }
     if (!Store.data) { stopAudio(); spStop(); A.view = 'auth'; viewAuth(); return; }
     if (!A.arr) rebuildArr();
     var parts = (location.hash || '#/home').slice(2).split('/');
