@@ -2184,6 +2184,7 @@
         location.replace('#/profile/practice'); return;
       } else if (cat === 'data') {
         h += '<div class="card col"><h2>Sauvegarde</h2><div class="muted small">Un fichier avec toute ta progression, à garder ou à réimporter.</div><div class="row wrap"><button class="btn sm ghost" id="pExp">Exporter (JSON)</button><label class="btn sm ghost" style="cursor:pointer">Importer<input type="file" id="pImp" accept="application/json" hidden></label></div></div>' +
+          '<div class="card col"><h2>Coran hors-ligne</h2><div class="muted small" id="pTxt">' + textAllLine() + '</div><button class="btn sm ghost" id="pTxtGo" style="align-self:flex-start">Vérifier / reprendre</button></div>' +
           '<div class="card col"><h2>Sur cet appareil</h2><div class="muted small" id="pUse">Calcul de l\'espace utilisé…</div></div>' +
           '<div class="card col"><h2>Recommencer</h2><div class="muted small">Efface progression, objectif, révisions et lecture (garde ton compte et tes réglages).</div><button class="btn sm ghost" id="pReset" style="color:var(--red-t);align-self:flex-start">Tout remettre à zéro</button></div>';
       } else if (cat === 'help') {
@@ -2193,7 +2194,7 @@
           '<a class="card link" href="#/privacy"><div class="icon-box" style="background:var(--gold-soft)">' + ic('shield', 20, 'var(--gold)') + '</div><div style="flex:1"><b>Confidentialité et sources</b><div class="muted xs">Données, droits, crédits</div></div>' + ic('next', 16, 'var(--muted)') + '</a>';
       } else if (cat === 'about') {
         h += '<div class="card col small" style="line-height:1.6"><div class="ar-name" style="font-size:28px">حفظ</div><b>Hifz</b><div class="muted">Suivi de mémorisation, lecture et écoute du Coran.</div></div>' +
-          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 20 (versets restants, avance et retard)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
+          '<div class="card col small muted"><h2 style="color:var(--text)">Diagnostic</h2><div>Version : 22 (Coran et démarrage hors-ligne)</div><div>École : ' + esc(d.profile.madhhab || '—') + ' · Lecture : ' + RIW_NAME[RIW()] + '</div>' +
           '<div>Mode : ' + Store.mode + (Store.user ? ' · UID : ' + esc(Store.user.uid) : '') + '</div><div>Appli installée : ' + (isStandalone() ? 'oui' : 'non') + '</div>' +
           '<div>Pages suivies en révision : ' + Object.keys(d.reviews).length + ' · Taille des données : ' + Math.round(JSON.stringify(d).length / 1024) + ' Ko</div></div>' +
           (Store.mode === 'firebase' && !A.isAdmin ? '<a href="#/admin" class="muted xs" style="text-align:center">Accès administrateur</a>' : '');
@@ -2235,12 +2236,14 @@
     bind('#pMad', 'change', function (el) { d.profile.madhhab = el.value; Store.save(); });
     bind('#pRiw', 'change', function (el) {
       s.riwaya = el.value;
+      setTimeout(function () { autoTextDownload(false); }, 1500); // texte de cette lecture pour le hors-ligne
       var l = Q.recitersFor(el.value); if (!l.some(function (x) { return x.id === s.reciter; })) s.reciter = l[0].id;
       if (el.value !== 'hafs') s.translit = false;
       Store.save(); toast('Lecture : ' + RIW_NAME[el.value]); viewProfile('practice');
     });
     bind('#pDelAcc', 'click', function () { deleteAccountFlow(); });
     bind('#pRedo', 'click', function () { A.ob = null; location.hash = '#/welcome'; });
+    bind('#pTxtGo', 'click', function () { autoTextDownload(true); });
     bind('#pHints', 'click', function () { try { localStorage.removeItem('hifz:hints'); } catch (e) {} toast('Les astuces vont réapparaître'); });
     bind('#pOut', 'click', function () { Store.signOut().catch(function (e) { showError('Déconnexion', e); }); });
     var use = document.getElementById('pUse');
@@ -2649,7 +2652,7 @@
     Store.deleteAccount().then(function () {
       Object.keys(localStorage).forEach(function (k) { if (k.indexOf('hifz:') === 0 || k.indexOf('qtext3:') === 0 || k.indexOf('qtaj:') === 0) localStorage.removeItem(k); });
       var done = function () { alert('Ton compte et tes données ont été supprimés.'); location.hash = ''; location.reload(); };
-      if (window.caches) caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('hifz-audio') === 0 || k.indexOf('hifz-surah') === 0 || k.indexOf('hifz-data') === 0; }).map(function (k) { return caches.delete(k); })); }).then(done, done);
+      if (window.caches) caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('hifz-audio') === 0 || k.indexOf('hifz-surah') === 0 || k.indexOf('hifz-data') === 0 || k.indexOf('hifz-text') === 0; }).map(function (k) { return caches.delete(k); })); }).then(done, done);
       else done();
     }).catch(function (e) { showError('Suppression du compte', e); });
   }
@@ -2685,11 +2688,29 @@
       '<div class="muted"><a href="#/install">Voir comment faire</a> : dans Safari, bouton Partager puis « Sur l\'écran d\'accueil ». Sinon, iOS peut effacer tes téléchargements et ton cache après quelques jours sans visite, et l\'audio en arrière-plan est moins fiable.</div></div>';
   }
 
+  // ---------- texte du Coran téléchargé automatiquement (lecture sans connexion) ----------
+  function textAllLine() {
+    var st = Q.textAll;
+    if (st.running) return 'Téléchargement du texte : ' + st.done + ' / 114 sourates…';
+    if (st.err) return 'Téléchargement interrompu (' + esc(st.err.message || String(st.err)) + '). Il reprendra tout seul avec internet.';
+    var ok = null; try { ok = localStorage.getItem('hifz:textAll'); } catch (e) {}
+    if (ok === RIW()) return 'Les 114 sourates (arabe, traduction, phonétique) sont sur ton téléphone : la lecture marche sans connexion. ✓';
+    return 'Le texte des 114 sourates se télécharge tout seul dès que tu as internet (environ 5 à 10 Mo).';
+  }
+  function autoTextDownload(manual) {
+    if (navigator.onLine === false) { if (manual) toast('Pas de connexion : réessaie avec internet'); return; }
+    var ok = null; try { ok = localStorage.getItem('hifz:textAll'); } catch (e) {}
+    if (ok === RIW() && !manual) return;
+    var upd = function () { var el = document.getElementById('pTxt'); if (el) el.textContent = textAllLine(); };
+    Q.downloadAllText(RIW(), upd).then(function () { upd(); if (manual || ok !== RIW()) toast('Coran disponible hors-ligne ✓'); }, function (e) { upd(); if (manual) showError('Téléchargement du texte du Coran', e); });
+    upd();
+  }
+
   // ---------- hors-ligne sans aucune donnée sur l'appareil ----------
   function viewOfflineWait() {
     mount('<div class="page" style="padding-top:64px;gap:18px;align-items:center;text-align:center">' +
       '<img src="icon.svg" alt="" width="72" height="72" style="border-radius:18px"><h1>Pas de connexion</h1>' +
-      '<div class="muted" style="font-size:15px;max-width:340px">Tes données n\'ont encore jamais été gardées sur cet appareil. Connecte-toi une fois à internet : ensuite, Hifz s\'ouvrira aussi sans réseau.</div>' +
+      '<div class="muted" style="font-size:15px;max-width:340px">Hifz n\'a pas encore été gardé sur cet appareil. Ouvre-le une fois avec internet : ensuite, il s\'ouvrira aussi sans réseau.</div>' +
       '<button class="btn" id="offRetry" type="button">Réessayer</button>' +
       '<div class="muted small">La page se recharge toute seule dès que le réseau revient.</div></div>');
     bind('#offRetry', 'click', function () { location.reload(); });
@@ -2763,5 +2784,10 @@
     else toast('Mis à jour depuis un autre appareil');
   };
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
-  Store.init(function () { A.arr = null; admCheck(); route(); });
+  Store.onAuthReady = function () { admCheck(); };
+  Store.init(function () {
+    A.arr = null; admCheck(); route();
+    if (Store.data) setTimeout(function () { autoTextDownload(false); }, 4000);
+  });
+  window.addEventListener('online', function () { if (Store.data) setTimeout(function () { autoTextDownload(false); }, 3000); });
 })();

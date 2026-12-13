@@ -182,12 +182,35 @@
       return 'https://everyayah.com/data/' + folder + '/' + p(s) + p(a) + '.mp3';
     },
 
+    // Stockage du texte sur l'appareil (cache « hifz-text-v1 » : bien plus de place que localStorage, limité à ~5 Mo)
+    _mem: {},
+    tget: function (key) {
+      if (Q._mem[key]) return Promise.resolve(Q._mem[key]);
+      var old = null;
+      try { old = localStorage.getItem(key); } catch (e) {}
+      if (old) { // ancien emplacement : on déplace vers le cache
+        try { var v0 = JSON.parse(old); Q._mem[key] = v0; Q.tput(key, v0).then(function () { try { localStorage.removeItem(key); } catch (e) {} }); return Promise.resolve(v0); } catch (e) {}
+      }
+      if (!window.caches) return Promise.resolve(null);
+      return caches.open('hifz-text-v1').then(function (c) { return c.match('https://hifz.local/t/' + encodeURIComponent(key)); })
+        .then(function (r) { return r ? r.json() : null; })
+        .then(function (v) { if (v) Q._mem[key] = v; return v; })
+        .catch(function () { return null; });
+    },
+    tput: function (key, v) {
+      Q._mem[key] = v;
+      if (!window.caches) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} return Promise.resolve(); }
+      return caches.open('hifz-text-v1').then(function (c) {
+        return c.put('https://hifz.local/t/' + encodeURIComponent(key), new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } }));
+      }).catch(function (e) { showError('Enregistrement du texte sur l\'appareil', e); });
+    },
+    tcached: function (key) { return Q.tget(key).then(function (v) { return !!v; }); },
+
     // Texte : arabe (uthmani), traduction Hamidullah (celle de Mawaqit), phonétique
     // Tajwid en couleurs (Hafs) : texte balisé d'alquran.cloud, ex. « [q[د] » = qalqala
     fetchTajweed: function (s) {
       var key = 'qtaj:' + s;
-      try { var c = localStorage.getItem(key); if (c) return Promise.resolve(JSON.parse(c)); } catch (e) {}
-      return fetch('https://api.alquran.cloud/v1/surah/' + s + '/quran-tajweed').then(function (r) {
+      return Q.tget(key).then(function (hit) { return hit || fetch('https://api.alquran.cloud/v1/surah/' + s + '/quran-tajweed').then(function (r) {
         if (!r.ok) throw new Error('Tajwid de la sourate ' + s + ' indisponible (HTTP ' + r.status + ')'); return r.json();
       }).then(function (j) {
         var out = j.data.ayahs.map(function (x, i) {
@@ -195,9 +218,9 @@
           if (i === 0 && s !== 1 && s !== 9 && /^بِسْمِ/.test(tx)) { var k = tx.indexOf('رَّحِيمِ'); if (k > 0 && k < 200) { var sp = tx.indexOf(' ', k); if (sp > 0) tx = tx.slice(sp + 1); } }
           return tx;
         });
-        try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
+        Q.tput(key, out);
         return out;
-      });
+      }); });
     },
     // Texte complet sans voyelles (pour comparer les versets entre eux), gardé en cache sur l'appareil
     loadAllText: function () {
@@ -254,20 +277,18 @@
     fetchSurah: function (s, riw) {
       if (riw === 'warsh' || riw === 'qalun') {
         var k2 = 'qtext3:' + s + ':' + riw;
-        try { var c2 = localStorage.getItem(k2); if (c2) return Promise.resolve(JSON.parse(c2)); } catch (e) {}
         var ed = riw === 'warsh' ? 'ara-quranwarsh' : 'ara-quranqaloon';
-        return Promise.all([Q.fetchSurah(s), fetch('https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/' + ed + '/' + s + '.json').then(function (r) {
+        return Q.tget(k2).then(function (hit2) { return hit2 || Promise.all([Q.fetchSurah(s), fetch('https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/' + ed + '/' + s + '.json').then(function (r) {
           if (!r.ok) throw new Error('Texte ' + riw + ' de la sourate ' + s + ' indisponible (HTTP ' + r.status + ')'); return r.json();
         })]).then(function (res) {
           var base = res[0], vs = res[1].chapter;
           if (vs.length !== base.length) throw new Error('Texte ' + riw + ' : nombre de versets différent (' + vs.length + ' / ' + base.length + ')');
           var out = base.map(function (v, i) { return { a: v.a, ar: vs[i].text, fr: v.fr, tr: '', page: v.page }; });
-          try { localStorage.setItem(k2, JSON.stringify(out)); } catch (e) {}
+          Q.tput(k2, out);
           return out;
-        });
+        }); });
       }
       var key = 'qtext3:' + s;
-      try { var c = localStorage.getItem(key); if (c) return Promise.resolve(JSON.parse(c)); } catch (e) {}
       var url = 'https://api.alquran.cloud/v1/surah/' + s + '/editions/quran-uthmani,fr.hamidullah,en.transliteration';
       // secours si alquran.cloud ne répond pas : quran-api (jsdelivr), sans phonétique
       var fallback = function (err) {
@@ -284,7 +305,7 @@
           return res2;
         });
       };
-      return fetch(url).then(function (r) {
+      return Q.tget(key).then(function (hit) { return hit || fetch(url).then(function (r) {
         if (!r.ok) throw new Error('Texte de la sourate ' + s + ' indisponible (HTTP ' + r.status + ')');
         return r.json();
       }).then(function (j) {
@@ -302,13 +323,42 @@
         return out;
       }, function (err) { return fallback(err); }).then(function (out) {
         if (out._fb) return out; // version de secours : pas mise en cache (on retentera alquran.cloud)
-        try { localStorage.setItem(key, JSON.stringify(out)); }
-        catch (e) { // stockage plein : on vide le cache des textes et on réessaie
-          Object.keys(localStorage).forEach(function (k) { if (k.indexOf('qtext3:') === 0) localStorage.removeItem(k); });
-          try { localStorage.setItem(key, JSON.stringify(out)); } catch (e2) {}
-        }
+        Q.tput(key, out);
         return out;
+      }); });
+    },
+
+    // Télécharge tout le texte (114 sourates + texte complet pour les versets similaires) pour lire sans connexion.
+    // Ne retélécharge pas ce qui est déjà sur l'appareil. onStep(fait, total)
+    textAll: { running: false, done: 0, total: 114, ok: false, err: null },
+    downloadAllText: function (riw, onStep) {
+      var st = Q.textAll;
+      if (st.running) return st.promise;
+      st.running = true; st.err = null; st.done = 0;
+      var tick = function () { try { onStep && onStep(st.done, st.total); } catch (e) {} };
+      var one = function (s) {
+        var keys = ['qtext3:' + s]; if (riw === 'warsh' || riw === 'qalun') keys.push('qtext3:' + s + ':' + riw);
+        return Promise.all(keys.map(Q.tcached)).then(function (h) {
+          if (h.every(Boolean)) return;
+          return Q.fetchSurah(s, riw).then(function (out) { if (out && out._fb) throw new Error('alquran.cloud ne répond pas'); });
+        }).then(function () { st.done++; tick(); });
+      };
+      var next = 1;
+      var worker = function () { // 3 sourates à la fois
+        if (next > 114) return Promise.resolve();
+        var s = next++;
+        return one(s).then(worker);
+      };
+      st.promise = Promise.all([worker(), worker(), worker()]).then(function () {
+        return Q.loadAllText().catch(function () {});
+      }).then(function () {
+        st.running = false; st.ok = true;
+        try { localStorage.setItem('hifz:textAll', riw || 'hafs'); } catch (e) {}
+        tick(); return true;
+      }, function (e) {
+        st.running = false; st.err = e; tick(); throw e;
       });
+      return st.promise;
     }
   };
   window.Q = Q;

@@ -10,6 +10,7 @@
 (function () {
   var cfg = window.FIREBASE_CONFIG || {};
   var useFirebase = !!(cfg.apiKey && cfg.projectId && window.firebase);
+  var fbMissing = !!(cfg.apiKey && cfg.projectId && !window.firebase); // scripts Firebase pas chargés (pas de réseau, pas encore en cache)
   var auth = null, db = null, saveTimer = null, unsub = null;
   var DEEP = ['progress', 'reviews', 'learnedAt', 'log']; // comparés entrée par entrée
   var DELAY = window.HIFZ_SAVE_DELAY || 30000, MIN_GAP = 6000;                        // regroupement, et écart mini entre 2 écritures (règles : 5 s)
@@ -61,6 +62,13 @@
       localStorage.setItem(k, JSON.stringify({ d: Store.data, s: writing && inflightBefore ? inflightBefore : Store.saved, ex: exists, at: Date.now() }));
     } catch (e) { /* stockage plein : la sauvegarde en ligne reste la référence */ }
   }
+  function readCopy(uid) {
+    try { var c = JSON.parse(localStorage.getItem('hifz:pend:' + uid) || 'null'); return c && c.d && c.s ? c : null; } catch (e) { return null; }
+  }
+  function useCopy(c) {
+    exists = c.ex !== undefined ? c.ex : Object.keys(c.s).length > 0;
+    Store.saved = c.s; Store.data = merge(c.d);
+  }
   function backupSoon() { if (!backupTimer) backupTimer = setTimeout(backupNow, 1500); }
   // réapplique les changements locaux non envoyés (même logique que l'envoi : seulement ce qui avait changé)
   function applyPending(d, ld, ls) {
@@ -99,8 +107,13 @@
     saved: null,
     onSaveState: function () {},
     onRemote: function () {},
+    onAuthReady: function () {},
 
     init: function (cb) {
+      if (fbMissing) {
+        Store.mode = 'firebase'; Store.user = { uid: '?', email: '' }; Store.offlineWait = true;
+        cb(Store.user); return;
+      }
       if (!useFirebase) {
         var raw = null;
         try { raw = localStorage.getItem('hifz:local'); } catch (e) {}
@@ -120,13 +133,46 @@
         db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
       } catch (e) { showError('Initialisation Firebase (vérifie js/firebase-config.js)', e); cb(null); return; }
 
+      // Démarrage immédiat avec la copie du téléphone (sans attendre Firebase, qui peut mettre 10 à 30 s
+      // à abandonner quand il n'y a pas de réseau) ; la connexion est confirmée ensuite en arrière-plan.
+      var booted = false;
+      try {
+        var last = localStorage.getItem('hifz:lastuid'), lc = last && !localStorage.getItem('hifz:noremember') ? readCopy(last) : null;
+        if (lc) {
+          useCopy(lc);
+          Store.user = { uid: last, email: (lc.d.profile && lc.d.profile.email) || '', emailVerified: false };
+          Store.authPending = true; booted = true;
+          cb(Store.user);
+        }
+      } catch (e) { showError('Ouverture avec la copie du téléphone', e); }
+
       auth.getRedirectResult().catch(function (e) { if (e.code !== 'auth/network-request-failed') showError('Connexion Google', e); });
       auth.onAuthStateChanged(function (u) {
         if (unsub) { unsub(); unsub = null; }
+        var wasBooted = booted; booted = false;
+        if (wasBooted && u && Store.user && u.uid === Store.user.uid) {
+          // déjà ouvert avec la copie : on branche juste la synchro
+          Store.user = u; Store.authPending = false;
+          try { localStorage.setItem('hifz:lastuid', u.uid); } catch (e) {}
+          Store.listen(db.collection('users').doc(u.uid));
+          if (Store.dirty()) Store.saveSoon();
+          Store.onAuthReady();
+          return;
+        }
+        Store.authPending = false;
         if (!u) { Store.user = null; Store.data = null; Store.saved = null; cb(null); return; }
         Store.user = u;
+        try { if (!localStorage.getItem('hifz:noremember')) localStorage.setItem('hifz:lastuid', u.uid); } catch (e) {}
         var ref = db.collection('users').doc(u.uid);
         Store.offlineWait = false;
+        var copy0 = readCopy(u.uid);
+        if (copy0) { // copie sur l'appareil : ouverture immédiate, la synchro rattrape le reste
+          useCopy(copy0);
+          Store.listen(ref);
+          if (Store.dirty()) Store.saveSoon();
+          cb(u);
+          return;
+        }
         ref.get().then(function (snap) {
           // hors-ligne, Firebase peut répondre « pas de document » juste parce qu'il ne l'a pas en mémoire :
           // surtout ne pas repartir d'un compte vide (il écraserait ta progression en ligne au retour du réseau)
@@ -203,6 +249,7 @@
     db: function () { return db; },
     signIn: function (email, pw, remember) {
       var P = firebase.auth.Auth.Persistence;
+      try { if (remember) localStorage.removeItem('hifz:noremember'); else localStorage.setItem('hifz:noremember', '1'); } catch (e) {}
       return auth.setPersistence(remember ? P.LOCAL : P.SESSION).then(function () {
         return auth.signInWithEmailAndPassword(email, pw);
       });
@@ -213,6 +260,7 @@
       });
     },
     google: function () {
+      try { localStorage.removeItem('hifz:noremember'); } catch (e) {}
       var p = new firebase.auth.GoogleAuthProvider();
       return auth.signInWithPopup(p).catch(function (e) {
         if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return auth.signInWithRedirect(p);
@@ -224,7 +272,7 @@
       if (!useFirebase) return Promise.resolve();
       return Store.saveNow(true).then(function () {
         if (unsub) { unsub(); unsub = null; }
-        if (!Store.dirty()) { try { localStorage.removeItem(pendKey()); } catch (e) {} }
+        try { localStorage.removeItem('hifz:lastuid'); if (!Store.dirty()) localStorage.removeItem(pendKey()); } catch (e) {}
         return auth.signOut();
       });
     },
@@ -262,6 +310,7 @@
         return Promise.resolve();
       }
       if (!Store.user || !Store.saved) return Promise.resolve();
+      if (Store.authPending) { Store.onSaveState('pending'); backupNow(); return Promise.resolve(); } // envoyé dès que la connexion est confirmée
       if (writing) { Store.save(); return Promise.resolve(); }
       if (navigator.onLine === false) { Store.onSaveState('pending'); backupNow(); return Promise.resolve(); } // gardé sur l'appareil, renvoyé au retour du réseau
       var wait = lastWrite + MIN_GAP - Date.now();
@@ -319,7 +368,7 @@
       var u = auth.currentUser; if (!u) return Promise.reject(new Error('Pas connecté'));
       if (unsub) { unsub(); unsub = null; }
       clearTimeout(backupTimer); backupTimer = null;
-      return db.collection('users').doc(u.uid).delete().then(function () { try { localStorage.removeItem('hifz:pend:' + u.uid); } catch (e) {} return u.delete(); }).catch(function (e) {
+      return db.collection('users').doc(u.uid).delete().then(function () { try { localStorage.removeItem('hifz:pend:' + u.uid); localStorage.removeItem('hifz:lastuid'); } catch (e) {} return u.delete(); }).catch(function (e) {
         if (e.code === 'auth/requires-recent-login') {
           // les données en ligne sont effacées : on déconnecte pour qu'elles ne soient pas renvoyées depuis la mémoire
           Store.data = null; Store.saved = null;

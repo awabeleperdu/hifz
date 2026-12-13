@@ -3,10 +3,10 @@
 //   ne répond pas en 4 s ou s'il n'y a pas de connexion
 // - Firebase SDK + polices Google : mis en cache dès l'installation, puis cache d'abord
 // - l'audio téléchargé est géré directement par l'appli (cache « hifz-audio-v1 »), pas ici
-var SHELL = 'hifz-shell-v21';
+var SHELL = 'hifz-shell-v22';
 var EXT = 'hifz-ext-v1';
-var FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'css/style.css?v=21',
-  'js/errors.js?v=21', 'js/firebase-config.js?v=21', 'js/data.js?v=21', 'js/quran.js?v=21', 'js/store.js?v=21', 'js/app.js?v=21'];
+var FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'css/style.css?v=22',
+  'js/errors.js?v=22', 'js/firebase-config.js?v=22', 'js/data.js?v=22', 'js/quran.js?v=22', 'js/store.js?v=22', 'js/app.js?v=22'];
 // indispensables pour démarrer : avant, ils n'étaient gardés qu'à la 2e ouverture
 var EXT_FILES = ['https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js',
